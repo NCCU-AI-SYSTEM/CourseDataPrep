@@ -163,6 +163,25 @@ def test_dump_line() -> None:
     assert dump_line(b"INSERT INTO t VALUES ('CREATE SCHEMA public;');\n").startswith(b"INSERT")
 
 
+def test_v4_embedding_meta() -> None:
+    from prep.release import v4_embedding_meta
+
+    with tempfile.TemporaryDirectory() as d:
+        db = Path(d) / "course_struct.db"
+        con = sqlite3.connect(db)
+        con.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+        con.executemany("INSERT INTO meta VALUES (?, ?)", [
+            ("embedding_hf_id:e5-large-instruct", "intfloat/multilingual-e5-large-instruct"),
+            ("embedding_device:e5-large-instruct", "cpu"), ("embedding_dtype:e5-large-instruct", "float32"),
+            ("embedding_reason:e5-large-instruct", "auto: no CUDA device"),
+            ("llm_mode", "off"), ("llm_model", "gemma4:31b-cloud"), ("semester", "115-1")])
+        con.commit()
+        con.close()
+        got = v4_embedding_meta(db)
+    assert got["device"] == "cpu" and got["dtype"] == "float32" and got["hf_id"].startswith("intfloat/")
+    assert got["llm_model"] == "gemma4:31b-cloud" and "semester" not in got
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

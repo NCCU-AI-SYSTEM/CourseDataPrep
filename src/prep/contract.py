@@ -38,7 +38,7 @@ SCHEMA_META = {
     "v4_bm25_tokens": V4_BM25_TOKENS,
 }
 
-# The semester as scheduling_test writes it ("115-1"), for course_struct.db and release names.
+# The semester as prep.v4 writes it ("115-1"), for course_struct.db and release names.
 SEMESTER_LABEL = f"{COURSE_YEAR}-{COURSE_SEMESTER}"
 
 
