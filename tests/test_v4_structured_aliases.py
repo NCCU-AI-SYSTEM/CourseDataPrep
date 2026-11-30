@@ -1,5 +1,3 @@
-"""Aliases, prerequisite resolution, LLM cache and course card."""
-
 """Aliases, the prerequisite resolver and the LLM cache of prep.v4.structured.
 
     uv run python -m tests.test_v4_structured_aliases
@@ -68,6 +66,26 @@ def test_resolver_numbering_groups_and_substring():
     assert r.resolve("大英").base == "大學英文"
     assert r.resolve("中級會計").method == "substring"
     assert r.resolve("火星探險導論").method == "unresolved"
+
+
+def test_seed_prereq_abbreviations_formerly_from_jieba():
+    """心測 and 成管會 were resolved by jieba rule aliases in scheduling_test v5.0; seeds replace them."""
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE COURSE (id TEXT, y TEXT, s TEXT, name TEXT)")
+    con.execute("CREATE TABLE RATE (courseId TEXT, content TEXT)")
+    con.executemany("INSERT INTO COURSE VALUES (?,?,?,?)", [
+        ("1151702001001", "115", "1", "心理測驗"), ("1142702002001", "114", "2", "心理測驗與評量"),
+        ("1151303001001", "115", "1", "成本管理會計（一）"), ("1142303002001", "114", "2", "成本管理會計（二）")])
+    cat = load_catalogue(con, "1151")
+    r = Resolver(build_aliases(con, cat), cat)
+    hit = r.resolve("心測")
+    assert (hit.base, hit.names, hit.method) == ("心理測驗", ("心理測驗",), "alias:seed")
+    hit = r.resolve("成管會")
+    assert hit.base == "成本管理會計" and hit.method == "alias:seed"
+    assert set(hit.names) == {"成本管理會計(一)", "成本管理會計(二)"} and hit.in_1142
+    # 需先修成管會: the whole value resolves, so the prerequisite needs no LLM call
+    (m,) = fallback.rule_split("成管會", r)
+    assert m.method == "rule" and set(m.res.names) == {"成本管理會計(一)", "成本管理會計(二)"}
 
 
 def test_prereq_rule_split_and_llm_fallback():

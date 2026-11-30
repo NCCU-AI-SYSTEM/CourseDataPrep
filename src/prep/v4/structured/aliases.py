@@ -38,6 +38,11 @@ SEED: dict[str, tuple[tuple[str, ...], str]] = {
     "經原": (("經濟學",), "政大的課名是 經濟學；RATE 提到 經濟學原理 的 22 則有 19 則在 經濟學"),
     "經濟學原理": (("經濟學",), "同上；forum 查詢 沒修過經濟學原理可以直接修個經嗎"),
     "會原": (("會計學原理",), "RATE 3 則"),
+    # Prerequisite abbreviations that scheduling_test v5.0 resolved only through jieba-initial rule
+    # aliases (dropped here); members are base names, so the resolver expands the numbering.
+    "心測": (("心理測驗",), "115-1 臨床心理學概論 先修:心測、變態；v5.0 由 jieba rule 別名展開"),
+    "成管會": (("成本管理會計",), "114-2 策略管理 需先修成管會，課名為成本管理會計（一）（二）；"
+                                "v5.0 由 jieba rule 別名展開"),
 }
 
 

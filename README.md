@@ -400,10 +400,11 @@ from older rule versions whose inputs no longer occur; they are kept with
 Differences from scheduling_test v5.0, by decision:
 
 - No jieba-initial aliases (`source = rule`). The search never trusted them and
-  aliases come from reviews and seeds only. They also resolved two prerequisite
-  abbreviations, which now stay as written: 115-1 `臨床心理學概論` keeps `心測` instead of
-  `心理測驗`, 114-2 `策略管理` keeps `成管會`. Every other table is identical to v5.0's build
-  with `--llm off`.
+  aliases come from reviews and seeds only. Two prerequisite abbreviations depended on
+  them (115-1 `臨床心理學概論` 心測, 114-2 `策略管理` 成管會) and are seeds now. Compared with
+  v5.0's build with `--llm off`, every table is identical except the provenance: the
+  prereq `method` label of those two (`alias:rule` → `alias:seed`) and the two seed rows
+  in `alias`.
 - No precision samples or alias evaluation in the report; both were 114-2 measurements.
 - No search smoke in the gate; `prep.check` runs SQL smoke queries instead.
 - No crawl, staging, promote or archive; `prep.release` keeps releases.
