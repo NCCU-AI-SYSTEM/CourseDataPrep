@@ -1,0 +1,7 @@
+# 資料預備用到的 LLM，prep.release 與 prep.v4 各步驟都讀這個檔。
+# 向量模型寫在 contract.yaml（embed_model、v4_embed_model），不在這裡。
+# 換模型後，結構化補抽的快取鍵含模型名稱，新模型會重抽快取裡沒有的部分。
+endpoint: ollama                 # 目前只支援 ollama（/api/chat）
+base_url: http://localhost:11434
+structured: gemma4:31b-cloud     # 規則抽不到的欄位：評分、每週進度、備註、先修
+aspects: gemma4:12b              # 教學評鑑留言的面向

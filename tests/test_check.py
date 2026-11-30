@@ -50,6 +50,28 @@ def test_verify_v4() -> str | None:
     return None
 
 
+def test_smoke_v4() -> str | None:
+    if not scratch_database():
+        return "skipped: DATABASE_URL not set"
+    from prep.check import SMOKE, smoke_v4
+
+    conn = _loaded_conn()
+    try:
+        cur = conn.cursor()
+        # the fixture has 大學英文 on Wednesday 13-15, no 統計 and no alias table
+        got = smoke_v4(cur)
+        assert any("主題：統計" in p and "no courses" in p for p in got), got
+        assert not any("週三下午" in p for p in got), got
+        assert any("指名：個經" in p and "query failed" in p for p in got), got
+        cur.execute("SELECT 1")        # a failed smoke query does not abort the transaction
+        topic = {"主題：自然語言": ("SELECT count(*) FROM v4.doc WHERE toks ||| %s", ("自然 語言",)),
+                 "條件：週三下午": SMOKE["條件：週三下午"]}
+        assert smoke_v4(cur, topic) == []
+    finally:
+        conn.close()
+    return None
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

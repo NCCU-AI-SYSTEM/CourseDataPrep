@@ -1,6 +1,6 @@
-"""course_struct.db (the v4 search's data, built in scheduling_test) -> the `v4` schema.
+"""course_struct.db (the v4 search's data, built by prep.v4.gate) -> the `v4` schema.
 
-    uv run python -m prep.load_v4 --db <scheduling_test>/data/v4/staging/115-1/course_struct.db
+    uv run python -m prep.load_v4 --db releases/<build>/course_struct.db
 
 Every table of the file is copied as is, except the three that only exist to be folded into
 the search tables:
@@ -74,8 +74,8 @@ def preflight(con: sqlite3.Connection) -> tuple[str | None, list[str]]:
     tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     missing = {"meta", "search_doc", "search_session", "embedding"} - tables
     if missing:
-        return None, [f"missing tables {sorted(missing)}: rebuild with scheduling_test's "
-                      "scripts.v4.build_runtime (search_doc and search_session came in 2026/11/02)"]
+        return None, [f"missing tables {sorted(missing)}: rebuild with "
+                      "prep.v4.build_runtime (search_doc and search_session came in 2026/11/02)"]
     problems = []
     meta = dict(con.execute("SELECT key, value FROM meta"))
     if meta.get("semester") != SEMESTER_LABEL:
@@ -170,7 +170,7 @@ def load(conn, path: Path) -> dict[str, int]:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("--db", type=Path, required=True, help="course_struct.db from scheduling_test")
+    p.add_argument("--db", type=Path, required=True, help="course_struct.db from prep.v4.gate")
     a = p.parse_args()
     if not a.db.exists():
         raise SystemExit(f"[load_v4] no such file: {a.db}")

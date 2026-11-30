@@ -6,7 +6,10 @@ Three things must hold, and all fail silently downstream if they do not:
 schema_meta has to agree with contract.yaml, every course needs a vector — a dump
 missing vectors quietly degrades the consumer to BM25-only — and the v4 schema
 (prep.load_v4) has to be loaded for the same semester, with its bm25 index and a
-vector of the contract's dimension on every searchable course.
+vector of the contract's dimension on every searchable course. Three SQL smoke queries
+(a topic, a time condition, a named course through its alias) must return courses; they
+stand in for scheduling_test's search smoke, which needs the query side and runs in
+CourseLangChain once the release is loaded there.
 
 Building the artifact is one shell pipe; it lives in the README.
 """
@@ -60,6 +63,38 @@ def verify_v4(cur) -> list[str]:
     return problems
 
 
+# label -> (SQL returning a count, parameters). Plans that need no LLM, one per kind of
+# search: topic (bm25 on char n-grams, OR-ed like the search does), condition (週三下午,
+# hours 13-18 overlapping), named course (an alias the search trusts, found among the docs).
+SMOKE = {
+    "主題：統計": ("SELECT count(*) FROM v4.doc WHERE toks ||| %s", ("統 計 統計",)),
+    "條件：週三下午": ("SELECT count(DISTINCT course_id) FROM v4.doc_session "
+                   "WHERE weekday = 3 AND start_h < 18 AND end_h > 13", ()),
+    "指名：個經": ("SELECT count(*) FROM v4.doc d JOIN v4.alias a ON a.alias = %s "
+                 "AND a.source IN ('rate', 'seed') AND a.in_1142 = 1 "
+                 "WHERE d.name LIKE ANY (SELECT m || '%%' FROM json_array_elements_text(a.members::json) m)",
+                 ("個經",)),
+}
+
+
+def smoke_v4(cur, queries: dict[str, tuple[str, tuple]] = SMOKE) -> list[str]:
+    """Labels of the smoke queries that found nothing (or failed), each as a problem line."""
+    problems = []
+    for label, (sql, params) in queries.items():
+        cur.execute("SAVEPOINT smoke")
+        try:
+            cur.execute(sql, params or None)
+            n = cur.fetchone()[0]
+        except psycopg2.Error as e:
+            cur.execute("ROLLBACK TO SAVEPOINT smoke")
+            problems.append(f"smoke {label}: query failed: {str(e).strip().splitlines()[0]}")
+            continue
+        cur.execute("RELEASE SAVEPOINT smoke")
+        if not n:
+            problems.append(f"smoke {label}: no courses")
+    return problems
+
+
 def _verify(conn) -> None:
     cur = conn.cursor()
 
@@ -108,6 +143,7 @@ def _verify(conn) -> None:
     courses, chunks = cur.fetchone()
 
     problems = verify_v4(cur)
+    problems += smoke_v4(cur) if not problems else []
     if problems:
         raise SystemExit("v4 schema is not fit to ship:\n" + "\n".join(f"  - {p}" for p in problems))
     cur.execute("SELECT count(*) FROM v4.doc")
