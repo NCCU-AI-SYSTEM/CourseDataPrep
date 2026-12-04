@@ -77,6 +77,11 @@ _QUANT = re.compile(r"太多|很多|多|少|一點")
 # what 只考試 rules out: graded written / oral / project work. 作業 is left alone because
 # almost every course has some, and students saying 只考試 rarely mean no homework.
 _GRADED_WORK = ("書面報告", "口頭報告", "專題實作")
+# 期末不用考試的 (r039), 期中不想考, 期中期末都不考: 期中 / 期末 right before a negative trigger,
+# at most one character apart, is outside the window but says which exam the bare 考試 / 考
+# means (2026/12/04). Only that word is narrowed: 期末不用交報告 is untouched.
+_TERM_BEFORE = re.compile(r"((?:期中|期末)(?:[和跟與及、]?(?:期中|期末))?)[^，,。；;！!？?\s]?$")
+_TERM_EXAM = {"期中": "期中考", "期末": "期末考"}
 
 
 def _window_items(window: str) -> list[str]:
@@ -116,6 +121,9 @@ def parse_query(query: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
         raw = _window_items(window)
         if set(raw) & EXAM_ITEMS:   # 不想考期中: the 考 before 期中 is not every exam (2026/12/04)
             raw = [it for it in raw if it != "ALL_EXAMS"]
+        if m.group(1) and "ALL_EXAMS" in raw and (term := _TERM_BEFORE.search(q, 0, m.start())):
+            named = [_TERM_EXAM[t] for t in re.findall("期中|期末", term.group(1))]
+            raw = [x for it in raw for x in (named if it == "ALL_EXAMS" else [it])]
         if m.group(2):
             if raw:
                 yes, no = _exclusive(raw)
