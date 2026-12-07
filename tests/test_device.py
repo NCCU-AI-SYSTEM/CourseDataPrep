@@ -15,7 +15,7 @@ def test_auto_uses_cuda_with_enough_free_vram():
 
 
 def test_auto_falls_back_when_the_gpu_is_full():
-    c = choose_device("auto", True, int(1.2 * GB))        # clip6: visible, taken by another job
+    c = choose_device("auto", True, int(1.2 * GB))        # visible, taken by another job
     assert (c.device, c.dtype) == ("cpu", "float32") and "1.2 GB" in c.reason
     assert choose_device("auto", True, int(MIN_FREE_VRAM_GB * GB)).device == "cuda"   # the threshold itself is enough
     assert choose_device("auto", True, int(MIN_FREE_VRAM_GB * GB) - 1).device == "cpu"
