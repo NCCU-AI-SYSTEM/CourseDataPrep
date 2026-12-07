@@ -5,6 +5,8 @@
 
 每學期跑一次的資料準備：把課程爬蟲產出的 SQLite，轉成後端可以直接檢索的 PostgreSQL 資料包。
 
+決策紀錄與理由見 [decisions/](decisions/README.md)。
+
 ---
 
 ## 摘要
