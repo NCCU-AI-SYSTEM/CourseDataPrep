@@ -1,7 +1,7 @@
 """Device for building vectors: the GPU when one is usable, else the CPU (user, 2026/11/30).
 
 EMBED_DEVICE=auto (default) takes cuda only when torch sees CUDA *and* the free VRAM is at
-least MIN_FREE_VRAM_GB: a GPU that another job has filled (clip6) is visible but would OOM.
+least MIN_FREE_VRAM_GB: a GPU that another job has filled is visible but would OOM.
 Otherwise cpu. EMBED_DEVICE=cuda or cpu forces the choice. Apple's mps is not used: the
 release machines are CUDA or CPU, and vectors from a third backend would differ again.
 

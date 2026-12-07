@@ -14,7 +14,7 @@ import sqlite3
 from prep import releases as R
 from prep.release import STEPS, dump_line, pgloader_errors, resume_problems, source_type_problems, steps_from
 
-# pgloader 3.6.10 summaries from the 114-2 trial (hopelab, 2026/11/02): a clean load, and
+# pgloader 3.6.10 summaries from the 114-2 trial (2026/11/02): a clean load, and
 # the old crawler file whose COURSE.smtQty held text (every row rejected, exit code 0).
 PGLOADER_OK = """\
 2026-11-02T01:32:45.911958Z LOG report summary reset
