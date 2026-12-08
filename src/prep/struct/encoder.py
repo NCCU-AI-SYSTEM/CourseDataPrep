@@ -1,4 +1,4 @@
-"""The document encoder: contract.yaml's v4_embed_model, with its prefixes and length.
+"""The document encoder: contract.yaml's embed_model, with its prefixes and length.
 
 From scheduling_test v5.0（2dd2834） src/retrievers/encoders.py, reduced to the one model
 the release ships. The query prefix lives on the query side (CourseLangChain); documents are
@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from prep.contract import OUT_DIR, V4_EMBED_DIM, V4_EMBED_MODEL
+from prep.contract import OUT_DIR, EMBED_DIM, EMBED_MODEL
 from prep.device import DeviceChoice
 
 CACHE = Path(OUT_DIR) / "dense_cache"
@@ -39,10 +39,10 @@ SPECS: dict[str, EncoderSpec] = {s.hf_id: s for s in [
 
 
 def contract_spec() -> EncoderSpec:
-    if V4_EMBED_MODEL not in SPECS:
-        raise SystemExit(f"contract.yaml v4_embed_model {V4_EMBED_MODEL!r} has no encoder spec in prep.struct.encoder; "
+    if EMBED_MODEL not in SPECS:
+        raise SystemExit(f"contract.yaml embed_model {EMBED_MODEL!r} has no encoder spec in prep.struct.encoder; "
                          "add one (prefixes, max length) together with the contract change")
-    return SPECS[V4_EMBED_MODEL]
+    return SPECS[EMBED_MODEL]
 
 
 class Encoder:
@@ -67,8 +67,8 @@ class Encoder:
         t0 = time.time()
         emb = self.model.encode([self.spec.doc_prefix + t for t in texts], batch_size=batch_size,
                                 normalize_embeddings=True, convert_to_numpy=True, show_progress_bar=False)
-        if emb.shape[1] != V4_EMBED_DIM:
-            raise SystemExit(f"{self.spec.hf_id} gives {emb.shape[1]} dimensions, contract.yaml says {V4_EMBED_DIM}")
+        if emb.shape[1] != EMBED_DIM:
+            raise SystemExit(f"{self.spec.hf_id} gives {emb.shape[1]} dimensions, contract.yaml says {EMBED_DIM}")
         secs = time.time() - t0
         CACHE.mkdir(parents=True, exist_ok=True)
         np.save(path, emb.astype(np.float32), allow_pickle=False)

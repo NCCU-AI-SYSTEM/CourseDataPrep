@@ -5,13 +5,13 @@ import os
 import sqlite3
 import struct
 
-from prep.contract import DEFAULT_DATABASE_URL, SEMESTER_LABEL, V4_EMBED_DIM, V4_EMBED_MODEL
+from prep.contract import DEFAULT_DATABASE_URL, SEMESTER_LABEL, EMBED_DIM, EMBED_MODEL
 
 
 def scratch_database() -> bool:
     """True when DATABASE_URL names a database the tests may overwrite.
 
-    The tests replace the v4 schema with a two-course fixture of the contract's semester,
+    The tests replace the course_struct schema with a two-course fixture of the contract's semester,
     which would ship if it landed in the build database before a dump."""
     url = os.environ.get("DATABASE_URL")
     if not url:
@@ -30,14 +30,14 @@ COURSES = [
 ]
 
 
-def vector(i: int, dim: int = V4_EMBED_DIM) -> bytes:
+def vector(i: int, dim: int = EMBED_DIM) -> bytes:
     v = [0.0] * dim
     v[i] = 1.0
     return struct.pack(f"{dim}f", *v)
 
 
-def make_struct_db(path, *, semester: str = SEMESTER_LABEL, hf_id: str = V4_EMBED_MODEL,
-                   dim: int = V4_EMBED_DIM, drop_embedding_for: str | None = None,
+def make_struct_db(path, *, semester: str = SEMESTER_LABEL, hf_id: str = EMBED_MODEL,
+                   dim: int = EMBED_DIM, drop_embedding_for: str | None = None,
                    with_search: bool = True) -> None:
     con = sqlite3.connect(path)
     con.executescript("""

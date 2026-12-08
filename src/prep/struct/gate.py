@@ -22,7 +22,7 @@ Exit code 0 when the gate passes, 1 when it fails, 2 on a step error.
 From scheduling_test v5.0（2dd2834） scripts/v4/prepare_semester.py. Not carried over: the crawl
 step (the crawler runs on its own), staging / promote / archive (prep.release keeps releases,
 current and previous) and the smoke search, which needs the query side: prep.check runs SQL
-smoke queries on the loaded v4 schema, and the full search smoke runs in CourseLangChain.
+smoke queries on the loaded course_struct schema, and the full search smoke runs in CourseLangChain.
 """
 
 from __future__ import annotations

@@ -13,10 +13,9 @@ import sys
 
 import psycopg2
 
-from .contract import EMBED_DIM, INIT_SCRIPTS_DIR, SCHEMA_META, database_url
+from .contract import INIT_SCRIPTS_DIR, SCHEMA_META, database_url
 
-DDL_SCRIPTS = ("02-extensions.sql", "03-schema.sql", "04-time-columns.sql",
-               "05-chunks.sql")
+DDL_SCRIPTS = ("02-extensions.sql", "03-course.sql")
 
 
 def _require_course_table(cur) -> None:
@@ -57,7 +56,6 @@ def main() -> None:
             path = os.path.join(INIT_SCRIPTS_DIR, name)
             with open(path, encoding="utf-8") as f:
                 sql = f.read()
-            sql = sql.replace("${EMBED_DIM}", str(EMBED_DIM))
             print(f"[migrate] applying {name} ...", flush=True)
             cur.execute(sql)
 

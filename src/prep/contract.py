@@ -20,23 +20,22 @@ with open(CONTRACT_PATH, encoding="utf-8") as _f:
 SCHEMA_VERSION: int = CONTRACT["schema_version"]
 EMBED_MODEL: str = CONTRACT["embed_model"]
 EMBED_DIM: int = int(CONTRACT["embed_dim"])
-SQLITE_EMBED_MODEL: str = CONTRACT["sqlite_embed_model"]
+BM25_TOKENS: str = CONTRACT["bm25_tokens"]
 COURSE_YEAR: str = str(CONTRACT["course_year"])
 COURSE_SEMESTER: str = str(CONTRACT["course_semester"])
-V4_EMBED_MODEL: str = CONTRACT["v4_embed_model"]
-V4_EMBED_DIM: int = int(CONTRACT["v4_embed_dim"])
-V4_BM25_TOKENS: str = CONTRACT["v4_bm25_tokens"]
 
 SCHEMA_META = {
     "schema_version": str(SCHEMA_VERSION),
     "embed_model": EMBED_MODEL,
     "embed_dim": str(EMBED_DIM),
+    "bm25_tokens": BM25_TOKENS,
     "course_year": COURSE_YEAR,
     "course_semester": COURSE_SEMESTER,
-    "v4_embed_model": V4_EMBED_MODEL,
-    "v4_embed_dim": str(V4_EMBED_DIM),
-    "v4_bm25_tokens": V4_BM25_TOKENS,
 }
+
+# The PostgreSQL schema prep.load_struct writes and the app searches. Consumers hardcode the
+# same name; changing it takes a schema_version bump.
+STRUCT_SCHEMA = "course_struct"
 
 # The semester as prep.struct writes it ("115-1"), for course_struct.db and release names.
 SEMESTER_LABEL = f"{COURSE_YEAR}-{COURSE_SEMESTER}"
