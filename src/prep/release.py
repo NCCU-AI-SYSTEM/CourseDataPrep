@@ -285,7 +285,10 @@ def step_manifest(b: Build, state: dict) -> None:
     text = text.split("\n## PostgreSQL 成品\n")[0].rstrip("\n")   # a resumed build rewrites it
     report.write_text(text + "\n\n## PostgreSQL 成品\n\n" + "\n".join(f"- {k}: {v}" for k, v in counts.items())
                       + "\n", encoding="utf-8")
-    files = {p.name: R.file_entry(p) for p in sorted(b.dir.iterdir()) if p.is_file() and p.name != "build.json"}
+    # build.json is the build's own state; manifest.json is what is being written (an earlier one is
+    # there when the build resumes at this step, and listing it would record a hash it cannot keep)
+    files = {p.name: R.file_entry(p) for p in sorted(b.dir.iterdir())
+             if p.is_file() and p.name not in ("build.json", "manifest.json")}
     final = b.dir.name.removesuffix(R.PARTIAL)
     R.write_manifest(b.dir, {
         "release": final, "semester": SEMESTER_LABEL, "built_at": datetime.now().isoformat(timespec="seconds"),
