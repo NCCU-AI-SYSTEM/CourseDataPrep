@@ -353,11 +353,6 @@ Differences from scheduling_test v5.0, by decision:
 
 ## Troubleshooting
 
-### Embedding model fails to download (401 / GatedRepoError)
-
-`contract.yaml` names a gated model, which requires access approval on
-HuggingFace. Set `HF_TOKEN`.
-
 ### `could not resize shared memory segment`
 
 Docker gives `/dev/shm` only 64MB by default. This repo's compose sets
