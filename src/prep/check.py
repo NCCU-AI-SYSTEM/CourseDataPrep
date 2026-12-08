@@ -5,7 +5,7 @@
 Three things must hold, and all fail silently downstream if they do not:
 schema_meta has to agree with contract.yaml, every course needs a vector — a dump
 missing vectors quietly degrades the consumer to BM25-only — and the v4 schema
-(prep.load_v4) has to be loaded for the same semester, with its bm25 index and a
+(prep.load_struct) has to be loaded for the same semester, with its bm25 index and a
 vector of the contract's dimension on every searchable course. Three SQL smoke queries
 (a topic, a time condition, a named course through its alias) must return courses; they
 stand in for scheduling_test's search smoke, which needs the query side and runs in
@@ -24,14 +24,14 @@ from .contract import COURSE_SEMESTER, COURSE_YEAR, SCHEMA_META, SEMESTER_LABEL,
 
 # v4 leaves out cancelled courses (114-2: 2,655 searchable of 2,795); a much smaller v4.doc
 # came from another build or a test fixture.
-MIN_V4_SHARE = 0.8
+MIN_DOC_SHARE = 0.8
 
 
-def verify_v4(cur) -> list[str]:
+def verify_struct(cur) -> list[str]:
     """Problems with the v4 schema; empty when it is fit to ship."""
     cur.execute("SELECT to_regclass('v4.doc'), to_regclass('v4.meta')")
     if None in cur.fetchone():
-        return ["no v4 schema — run `uv run python -m prep.load_v4 --db <course_struct.db>`"]
+        return ["no v4 schema — run `uv run python -m prep.load_struct --db <course_struct.db>`"]
     problems = []
     cur.execute("SELECT value FROM v4.meta WHERE key = 'semester'")
     row = cur.fetchone()
@@ -48,11 +48,11 @@ def verify_v4(cur) -> list[str]:
         cur.execute("SELECT count(DISTINCT id) FROM public.course WHERE y::text = %s AND s::text = %s",
                     (COURSE_YEAR, COURSE_SEMESTER))
         offered = cur.fetchone()[0]
-        if offered and docs < MIN_V4_SHARE * offered:
+        if offered and docs < MIN_DOC_SHARE * offered:
             problems.append(f"v4.doc has {docs} courses but public.course has {offered} for {SEMESTER_LABEL}")
     cur.execute("SELECT 1 FROM pg_indexes WHERE schemaname = 'v4' AND indexname = 'doc_bm25'")
     if cur.fetchone() is None:
-        problems.append("v4.doc has no bm25 index (doc_bm25) — rerun prep.load_v4")
+        problems.append("v4.doc has no bm25 index (doc_bm25) — rerun prep.load_struct")
     else:
         cur.execute("SELECT toks FROM v4.doc WHERE toks <> '' LIMIT 1")
         sample = cur.fetchone()
@@ -77,7 +77,7 @@ SMOKE = {
 }
 
 
-def smoke_v4(cur, queries: dict[str, tuple[str, tuple]] = SMOKE) -> list[str]:
+def smoke_struct(cur, queries: dict[str, tuple[str, tuple]] = SMOKE) -> list[str]:
     """Labels of the smoke queries that found nothing (or failed), each as a problem line."""
     problems = []
     for label, (sql, params) in queries.items():
@@ -142,14 +142,14 @@ def _verify(conn) -> None:
     )
     courses, chunks = cur.fetchone()
 
-    problems = verify_v4(cur)
-    problems += smoke_v4(cur) if not problems else []
+    problems = verify_struct(cur)
+    problems += smoke_struct(cur) if not problems else []
     if problems:
         raise SystemExit("v4 schema is not fit to ship:\n" + "\n".join(f"  - {p}" for p in problems))
     cur.execute("SELECT count(*) FROM v4.doc")
-    v4_docs = cur.fetchone()[0]
+    doc_count = cur.fetchone()[0]
     print(f"[check] passed: {courses} courses, {chunks} chunks, all embedded; "
-          f"v4 {SEMESTER_LABEL}: {v4_docs} searchable courses.", flush=True)
+          f"v4 {SEMESTER_LABEL}: {doc_count} searchable courses.", flush=True)
     cur.close()
 
 

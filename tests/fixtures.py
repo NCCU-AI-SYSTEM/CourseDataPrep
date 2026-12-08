@@ -1,4 +1,4 @@
-"""A tiny course_struct.db shaped like prep.v4.build_runtime's output."""
+"""A tiny course_struct.db shaped like prep.struct.build_runtime's output."""
 from __future__ import annotations
 
 import os
