@@ -9,7 +9,7 @@
 
 The semester is contract.yaml's; edit it there (and commit) to build another one. Steps:
 
-  v4             prep.v4.gate: review aspects, structured extraction, runtime tables, coverage
+  struct         prep.struct.gate: review aspects, structured extraction, runtime tables, coverage
                  gate, into the build folder (course_struct.db, report.json, prepare_report.md)
   reset          drop public and v4 in this repo's database (pgloader creates tables)
   pgloader       crawler SQLite -> public; any ERROR or failed row stops the build
@@ -17,13 +17,13 @@ The semester is contract.yaml's; edit it there (and commit) to build another one
   migrate        DDL + schema_meta (prep.migrate)
   populate_time  time columns (prep.populate_time)
   embed          course chunks -> vectors, the GPU step (prep.embed)
-  load_v4        course_struct.db -> v4 schema (prep.load_v4)
+  load_struct    course_struct.db -> v4 schema (prep.load_struct)
   check          prep.check, including the v4 schema and its SQL smoke queries
   dump           pg_dump | gzip -> data.sql.gz
   manifest       contract.yaml copy, counts, hashes, commits; renames .partial away
 
 Machine settings come from the environment: RELEASE_DIR (default <repo>/releases), ASPECTS_DIR
-(default out/v4_aspects/<semester>), EMBED_DEVICE (auto, cuda or cpu; see prep.device; resolved
+(default out/aspects/<semester>), EMBED_DEVICE (auto, cuda or cpu; see prep.device; resolved
 once per run and passed to every step). The LLMs are models.yaml's. DATABASE_URL must stay
 this repo's own database: pgloader and pg_dump run in its compose service, and reset drops schemas.
 """
@@ -49,11 +49,11 @@ from . import releases as R
 from .contract import (CONTRACT_PATH, COURSE_SEMESTER, COURSE_YEAR, DEFAULT_DATABASE_URL, REPO_ROOT, SCHEMA_META,
                        SEMESTER_LABEL, database_url)
 from .device import device_choice
-from .v4 import SOURCE as V4_CODE_SOURCE
-from .v4 import models as v4_models
-from .v4.structured.llm import MODES as LLM_MODES
+from .struct import SOURCE as STRUCT_CODE_SOURCE
+from .struct import models as struct_models
+from .struct.structured.llm import MODES as LLM_MODES
 
-STEPS = ("v4", "reset", "pgloader", "narrow", "migrate", "populate_time", "embed", "load_v4", "check", "dump",
+STEPS = ("struct", "reset", "pgloader", "narrow", "migrate", "populate_time", "embed", "load_struct", "check", "dump",
          "manifest")
 
 NARROW_SQL = """
@@ -170,23 +170,23 @@ def _prep(b: Build, module: str, *args: str) -> None:
     _must([sys.executable, "-m", f"prep.{module}", *args], b.dir / "logs" / f"{module}.log")
 
 
-V4_OUTPUTS = ("course_struct.db", "report.json", "prepare_report.md", "prepare_summary.json")
+STRUCT_OUTPUTS = ("course_struct.db", "report.json", "prepare_report.md", "prepare_summary.json")
 
 
-def step_v4(b: Build) -> None:
-    for name in V4_OUTPUTS:
+def step_struct(b: Build) -> None:
+    for name in STRUCT_OUTPUTS:
         (b.dir / name).unlink(missing_ok=True)      # a rerun must not keep the previous attempt's files
-    cmd = [sys.executable, "-m", "prep.v4.gate", "--semester", SEMESTER_LABEL, "--src", str(b.source),
+    cmd = [sys.executable, "-m", "prep.struct.gate", "--semester", SEMESTER_LABEL, "--src", str(b.source),
            "--out-dir", str(b.dir), "--llm", b.llm] + (["--skip-aspects"] * b.skip_aspects) \
         + (["--live", str(b.live)] if b.live else [])
-    code, _ = _run(cmd, b.dir / "logs" / "v4.log")
-    log = b.dir / "logs" / "v4.log"
+    code, _ = _run(cmd, b.dir / "logs" / "struct.log")
+    log = b.dir / "logs" / "struct.log"
     if code == 1:
-        raise SystemExit(f"[release] v4 quality gate failed; see {b.dir / 'prepare_report.md'}")
+        raise SystemExit(f"[release] struct quality gate failed; see {b.dir / 'prepare_report.md'}")
     if code:
-        raise SystemExit(f"[release] prep.v4.gate exited {code}; log: {log}")
+        raise SystemExit(f"[release] prep.struct.gate exited {code}; log: {log}")
     if not (b.dir / "course_struct.db").exists():
-        raise SystemExit(f"[release] prep.v4.gate passed but wrote no course_struct.db in {b.dir}")
+        raise SystemExit(f"[release] prep.struct.gate passed but wrote no course_struct.db in {b.dir}")
 
 
 def _sql(statement: str, params: tuple = ()) -> list[tuple]:
@@ -267,7 +267,7 @@ def _counts() -> dict[str, int]:
     return {k: int(v) for k, v in rows}
 
 
-def v4_embedding_meta(db: Path) -> dict[str, str]:
+def struct_embedding_meta(db: Path) -> dict[str, str]:
     """Device, precision and model of course_struct.db's vectors, as build_runtime recorded them."""
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     try:
@@ -297,22 +297,22 @@ def step_manifest(b: Build, state: dict) -> None:
         "schema_meta": SCHEMA_META, "files": files, "counts": counts,
         "source": {"path": str(b.source), **R.file_entry(b.source)},
         "commits": {"CourseDataPrep": _commit(Path(REPO_ROOT))},
-        "v4_code_source": V4_CODE_SOURCE,
+        "struct_code_source": STRUCT_CODE_SOURCE,
         "models": state.get("models", {}),
         "llm": state.get("llm"),
         # device_choice: the EMBED_DEVICE decision of this run, passed to the steps as a forced value;
-        # v4 / course_chunk: what each step used (prep.embed always loads float32)
+        # struct / course_chunk: what each step used (prep.embed always loads float32)
         "embedding": {"device_choice": state.get("device", {}),
-                      "v4": v4_embedding_meta(b.dir / "course_struct.db"),
+                      "struct": struct_embedding_meta(b.dir / "course_struct.db"),
                       "course_chunk": {"device": state.get("device", {}).get("device"), "dtype": "float32"}},
         "step_seconds": state.get("step_seconds", {}),
     })
 
 
 STEP_FN = {
-    "v4": step_v4, "reset": step_reset, "pgloader": step_pgloader, "narrow": step_narrow,
+    "struct": step_struct, "reset": step_reset, "pgloader": step_pgloader, "narrow": step_narrow,
     "migrate": lambda b: _prep(b, "migrate"), "populate_time": lambda b: _prep(b, "populate_time"),
-    "embed": lambda b: _prep(b, "embed"), "load_v4": lambda b: _prep(b, "load_v4", "--db", str(b.dir / "course_struct.db")),
+    "embed": lambda b: _prep(b, "embed"), "load_struct": lambda b: _prep(b, "load_struct", "--db", str(b.dir / "course_struct.db")),
     "check": lambda b: _prep(b, "check"), "dump": step_dump,
 }
 
@@ -346,7 +346,7 @@ def build(a: argparse.Namespace) -> None:
         owner = owner_file.read_text().strip() if owner_file.exists() else None
         problems = resume_problems(state, a.from_step, d.name, owner)
         if (a.source and "source" in state and a.source.resolve() != Path(state["source"])
-                and STEPS.index(a.from_step) > STEPS.index("v4")):   # v4 already read the old source
+                and STEPS.index(a.from_step) > STEPS.index("struct")):   # struct already read the old source
             problems.append(f"--source differs from the one this build loaded ({state['source']})")
         if problems:
             raise SystemExit(f"[release] cannot resume {d.name} at {a.from_step}:\n"
@@ -361,9 +361,9 @@ def build(a: argparse.Namespace) -> None:
     live = base / cur / "course_struct.db" if cur else None
     b = Build(d, source.resolve(), a.llm, a.skip_aspects, live if live and live.exists() else None)
     state["source"] = str(b.source)
-    if "v4" in steps:      # what built course_struct.db; a resume past v4 keeps the earlier run's values
-        state |= {"llm": b.llm, "models": v4_models.load().as_dict()}
-    if {"v4", "embed"} & set(steps):
+    if "struct" in steps:      # what built course_struct.db; a resume past struct keeps the earlier run's values
+        state |= {"llm": b.llm, "models": struct_models.load().as_dict()}
+    if {"struct", "embed"} & set(steps):
         choice = device_choice()
         os.environ["EMBED_DEVICE"] = choice.device   # every step of this run uses the same device
         state["device"] = choice.as_dict()
@@ -396,9 +396,9 @@ def main() -> None:
     b.add_argument("--semester", help="optional: must equal contract.yaml's, as a guard in schedules")
     b.add_argument("--from", dest="from_step", help=f"resume the latest .partial at this step ({', '.join(STEPS)})")
     b.add_argument("--llm", choices=LLM_MODES, default="on",
-                   help="v4: ask models.yaml's structured model for fields the rules and the cache miss; off reads "
+                   help="struct step: ask models.yaml's structured model for fields the rules and the cache miss; off reads "
                         "the cache only, which a new semester's syllabi are not in (the gate then fails)")
-    b.add_argument("--skip-aspects", action="store_true", help="v4: keep the review aspects already in ASPECTS_DIR")
+    b.add_argument("--skip-aspects", action="store_true", help="struct step: keep the review aspects already in ASPECTS_DIR")
     b.add_argument("--promote", action="store_true", help="make it current once every step has passed")
     pr = sub.add_parser("promote", help="point current at a finished release")
     pr.add_argument("name")

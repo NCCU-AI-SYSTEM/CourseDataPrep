@@ -11,7 +11,7 @@
 
 ## 摘要
 
-正式環境的檢索（CourseLangChain `SEARCH_BACKEND=v4`）用的結構化欄位、上課時段、評量與 e5 向量，都在這裡的 `v4` 步驟建好，
+正式環境的檢索（CourseLangChain `SEARCH_BACKEND=v4`）用的結構化欄位、上課時段、評量與 e5 向量，都在這裡的 `struct` 步驟建好，
 後端執行時只負責查詢。舊檢索路徑（`SEARCH_BACKEND=legacy`）用的 BM25 欄位與切塊向量也在這裡建。
 
 | 項目 | 內容 |
@@ -42,7 +42,7 @@ flowchart LR
     class DP here;
 ```
 
-v4 資料預備（`src/prep/v4/`）原本在 scheduling_test，2026/11/30 從其 tag `v5.0`（`2dd2834`）搬過來，
+結構化資料預備（`src/prep/struct/`）原本在 scheduling_test，2026/11/30 從其 tag `v5.0`（`2dd2834`）搬過來，
 只搬資料預備；查詢端在 CourseLangChain 的 `course_search/`。現在建資料不再需要 scheduling_test。
 
 ---
@@ -54,12 +54,12 @@ v4 資料預備（`src/prep/v4/`）原本在 scheduling_test，2026/11/30 從其
 
 | 步驟 | 做什麼 | 與檢索的關係 |
 |---|---|---|
-| `v4` | 執行 `prep.v4.gate`，建 `course_struct.db`（結構化欄位、上課時段、評量、評鑑面向、e5 向量），未過品質門檻就停 | 正式環境檢索（`SEARCH_BACKEND=v4`）用的資料 |
+| `struct` | 執行 `prep.struct.gate`，建 `course_struct.db`（結構化欄位、上課時段、評量、評鑑面向、e5 向量），未過品質門檻就停 | 正式環境檢索（`SEARCH_BACKEND=v4`）用的資料 |
 | `reset`、`pgloader`、`narrow` | 清空 → 把 SQLite 搬進 PostgreSQL → 把整數欄位從 `bigint` 縮回 `integer` | — |
 | `migrate` | 套用 `init-scripts/`，寫入 `schema_meta` | 建 `content_text` 與 BM25 索引、`course_chunk` 表（只有舊路徑用） |
 | `populate_time` | `time_raw`（如 `三234`）→ `sessions` jsonb、`weekdays`、`has_morning` 等旗標 | 舊路徑的時段條件用；v4 用 `v4` schema 自己的時段 |
 | `embed` | 逐欄切塊、轉成向量寫進 `course_chunk` | 只有舊路徑（`SEARCH_BACKEND=legacy`）的向量檢索用 |
-| `load_v4` | 把 `course_struct.db` 載入 `v4` schema | — |
+| `load_struct` | 把 `course_struct.db` 載入 `v4` schema | — |
 | `check` | 契約不符、有課沒有向量、`v4` 的三句 SQL smoke 沒有結果，就擋下 | 防止檢索悄悄退化 |
 | `dump`、`manifest` | 輸出 `data.sql.gz`，記錄每個檔案的 sha256、筆數、各步驟耗時、用到的模型與裝置 | — |
 
@@ -75,7 +75,7 @@ uv run python -m prep.release promote <名稱>                      # 把 curren
 uv run python -m prep.release rollback                            # current 與 previous 對調
 ```
 
-`--llm` 預設 `on`，會呼叫 `models.yaml` 的模型。`off` 只讀 `data/v4/structured_cache/` 的快取，
+`--llm` 預設 `on`，會呼叫 `models.yaml` 的模型。`off` 只讀 `data/struct/structured_cache/` 的快取，
 新學期的大綱不在快取裡，評分與每週進度的覆蓋率會低於 90% 門檻而停下
 （115-1：`off` 為 89.9% 與 87.6%，`on` 為 98.3% 與 98.2%，英文 README）。`off` 適合重建快取已有答案的學期。
 
@@ -88,7 +88,7 @@ uv run python -m prep.release rollback                            # current 與 
 ## 決定檢索品質的設計
 
 完整的檢索說明在 [CourseLangChain/docs/RETRIEVAL.md](https://github.com/NCCU-AI-SYSTEM/CourseLangChain/blob/main/docs/RETRIEVAL.md)。
-這裡列出在本 repo 做的決定與理由。正式環境的檢索看 v4 那條路，見下面的 prep.v4 一節。
+這裡列出在本 repo 做的決定與理由。正式環境的檢索看 v4 那條路，見下面的 prep.struct 一節。
 下面前四項建在 `public` schema，只影響舊路徑（`SEARCH_BACKEND=legacy`）的檢索。legacy 是後端程式的預設值，
 正式環境設成 v4，legacy 只在手動回滾時用到。`public.course` 本身在 v4 下仍給課程詳情與排課讀取。
 
@@ -127,15 +127,15 @@ uv run python -m prep.release rollback                            # current 與 
 v4 的時段在 `course_struct.db` 另外解析，存在 `v4` schema。
 這裡的解析器是後端那份的強化版，兩邊刻意不共用程式碼。
 
-### prep.v4
+### prep.struct
 
-`v4` schema 的資料由 `prep.v4.gate` 依序跑評鑑面向、結構化、執行期資料表、驗證四步建成，向量模型是
+`v4` schema 的資料由 `prep.struct.gate` 依序跑評鑑面向、結構化、執行期資料表、驗證四步建成，向量模型是
 `intfloat/multilingual-e5-large-instruct`，BM25 用字元 n-gram（`char12`）。每一步讀寫什麼、
-品質門檻的定義、與 scheduling_test v5.0 的差異，見英文 README 的 prep.v4 與 6b 兩節。
+品質門檻的定義、與 scheduling_test v5.0 的差異，見英文 README 的 prep.struct 與 6b 兩節。
 
 - 結構化補抽：規則抽不到的欄位（評分、每週進度、備註、先修）交給 `models.yaml` 的 `structured` 模型，
-  答案存在 `data/v4/structured_cache/`（在 git 裡）。快取鍵含模型名稱，換模型會重抽快取沒有的部分。
-- 評鑑面向：用 `models.yaml` 的 `aspects` 模型讀歷年教學評鑑留言，結果放 `ASPECTS_DIR`（預設 `out/v4_aspects/<學期>`），
+  答案存在 `data/struct/structured_cache/`（在 git 裡）。快取鍵含模型名稱，換模型會重抽快取沒有的部分。
+- 評鑑面向：用 `models.yaml` 的 `aspects` 模型讀歷年教學評鑑留言，結果放 `ASPECTS_DIR`（預設 `out/aspects/<學期>`），
   不進 git。不同來源資料庫建出的面向檔不能混用。
 - 別名只從評論與種子來，不從 jieba 來。
 
@@ -155,7 +155,7 @@ v4 的時段在 `course_struct.db` 另外解析，存在 `v4` schema。
 | `sqlite_embed_model` | `BAAI/bge-m3` | 已棄用的 SQLite 路徑 |
 
 要改就在這裡改，重跑 `migrate`、清向量、重跑 `embed`、重出資料包，再把檔案原樣複製到後端。不要在後端單獨編輯。
-改的是 `v4_*` 欄位時，要從 `v4` 步驟整個重建（`prep.release build`），`load_v4` 也要重跑。
+改的是 `v4_*` 欄位時，要從 `struct` 步驟整個重建（`prep.release build`），`load_struct` 也要重跑。
 後端 CourseLangChain 的副本目前也是第 9 版。
 
 資料預備用到的 LLM 寫在 `models.yaml`（`structured`、`aspects`，ollama 端點），向量模型只寫在 `contract.yaml`。
@@ -165,11 +165,11 @@ v4 的時段在 `course_struct.db` 另外解析，存在 `v4` schema。
 | 模組 | 用途 |
 |---|---|
 | `prep.release` / `prep.releases` | 一鍵建置、版本資料夾、promote、rollback、manifest |
-| `prep.v4.*` | v4 資料預備，入口是 `prep.v4.gate` |
+| `prep.struct.*` | 結構化資料預備，入口是 `prep.struct.gate` |
 | `prep.migrate` | 套用 `init-scripts/`，建立 `schema_meta` |
 | `prep.populate_time` / `course_time` | 上課時間 → 結構化欄位 |
 | `prep.chunk` / `prep.embed` | 切塊與向量 |
-| `prep.load_v4` | 把 `course_struct.db` 載入 `v4` schema，學期或向量模型與契約不符就拒絕 |
+| `prep.load_struct` | 把 `course_struct.db` 載入 `v4` schema，學期或向量模型與契約不符就拒絕 |
 | `prep.check` | 出貨前檢查，含 `v4` 的三句 SQL smoke（統計、週三下午、個經） |
 | `prep.contract` | 讀契約 |
 | `prep.device` | 選向量計算的裝置，見下方注意事項 |
@@ -182,8 +182,8 @@ v4 的時段在 `course_struct.db` 另外解析，存在 `v4` schema。
 ```sh
 uv run python -m tests.test_releases                  # 不需要資料庫
 uv run python -m tests.test_device                    # 不需要 GPU
-uv run python -m tests.test_v4_structured_rules       # tests/test_v4_*.py 都不需要資料庫
-uv run python -m tests.test_load_v4                   # 不需要資料庫；設 DATABASE_URL 會再測載入
+uv run python -m tests.test_struct_structured_rules       # tests/test_struct_*.py 都不需要資料庫
+uv run python -m tests.test_load_struct                   # 不需要資料庫；設 DATABASE_URL 會再測載入
 DATABASE_URL=postgresql://postgres:postgres@localhost:5433/scratch uv run python -m tests.test_check   # 會寫入 v4 schema，請指向測試用資料庫
 ```
 

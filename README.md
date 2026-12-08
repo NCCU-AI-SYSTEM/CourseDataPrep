@@ -39,10 +39,10 @@ releases/
     data.sql.gz        the artifact (schemas public and v4)
     contract.yaml      copy of this repo's, ships with it
     manifest.json      sha256 of each file and of the source, row counts, commits, step times,
-                       v4_code_source, models.yaml, embedding device and precision
-    prepare_report.md  the v4 coverage gate, the diff against the live build, PostgreSQL counts
-    report.json        v4 coverage per field and consistency checks (prep.v4.verify_structured)
-    course_struct.db   the v4 data as SQLite, for scheduling_test's offline evaluation
+                       struct_code_source, models.yaml, embedding device and precision
+    prepare_report.md  the coverage gate, the diff against the live build, PostgreSQL counts
+    report.json        coverage per field and consistency checks (prep.struct.verify_structured)
+    course_struct.db   the structured data as SQLite, for scheduling_test's offline evaluation
     logs/
   current  -> 115-1_20261102-0300
   previous -> 115-1_20261101-0300
@@ -52,7 +52,7 @@ A step that fails stops the build in `<name>.partial/`; nothing becomes `current
 until every step, including `prep.check`, has passed.
 
 `--llm` is `on` by default. With `off` the structured extraction reads only its cache
-(`data/v4/structured_cache/`), which holds answers for syllabi already seen; a new
+(`data/struct/structured_cache/`), which holds answers for syllabi already seen; a new
 semester's syllabi are not in it, so grading and weekly coverage fall under the 90% gate
 (115-1: 89.9% and 87.6% with `off`, 98.3% and 98.2% after the LLM pass) and the build stops.
 `off` is for rebuilding a semester whose answers are cached. `--llm` covers the structured
@@ -236,7 +236,7 @@ sees CUDA and `torch.cuda.mem_get_info()` reports at least 4 GB free, otherwise
 `cpu`. A GPU another job has filled is visible but would run out of memory, so
 availability alone is not enough. `EMBED_DEVICE=cuda` or `cpu` forces the choice;
 Apple's `mps` is not used. `prep.release` resolves the device once per run, passes it
-to every step and records it in the manifest with the precision: the v4 encoder loads
+to every step and records it in the manifest with the precision: the document encoder loads
 e5 in float16 on `cuda` and float32 on `cpu`, and `prep.embed` stays float32. The
 two precisions differ in the last digits, which can swap near-ties in a ranking.
 
@@ -250,22 +250,22 @@ rerunning.
 torch is deliberately **not** pinned to the CPU wheel index (see
 `pyproject.toml`), so Linux and Windows with NVIDIA get the CUDA build.
 
-## 6b. Build and load the v4 search
+## 6b. Build and load the course search data
 
-`prep.v4.gate` builds `course_struct.db` for the same semester (structured fields,
+`prep.struct.gate` builds `course_struct.db` for the same semester (structured fields,
 sessions, assessment, review aspects, e5 vectors) and exits 1 when its quality gate
 fails:
 
 ```sh
-uv run python -m prep.v4.gate --semester 115-1 --src <crawler>.db --out-dir out/v4_115-1 \
+uv run python -m prep.struct.gate --semester 115-1 --src <crawler>.db --out-dir out/struct_115-1 \
     [--llm off] [--skip-aspects] [--live releases/current/course_struct.db]
-uv run python -m prep.load_v4 --db out/v4_115-1/course_struct.db
+uv run python -m prep.load_struct --db out/struct_115-1/course_struct.db
 ```
 
 The gate: every field with at least 50 applicable courses reaches 90% extraction
 coverage; every syllabus field has raw text for at least 80% of courses; no stable
 table (`eval_item`, `weekly`, `restriction`, `session`, `aspect`, `embedding`) drops
-below half of the current release's rows. See [prep.v4](#prepv4) for what each step does.
+below half of the current release's rows. See [prep.struct](#prepstruct) for what each step does.
 
 The file is refused when its semester, embedding model or dimension disagree with
 `contract.yaml`. The load replaces `v4` in one transaction and leaves `public` alone.
@@ -354,7 +354,7 @@ rerun `embed`, build a new artifact, and ship the file alongside it.
 
 ## models.yaml
 
-The LLMs data preparation calls, read by `prep.release` and every `prep.v4` step.
+The LLMs data preparation calls, read by `prep.release` and every `prep.struct` step.
 Embedding models are data properties and stay in `contract.yaml`.
 
 ```yaml
@@ -368,29 +368,29 @@ The manifest records the file as used. The structured cache key hashes the job,
 the prompt version, the model and the input, so switching `structured` asks the new
 model for everything it has not answered yet.
 
-## prep.v4
+## prep.struct
 
-v4 data preparation, moved from scheduling_test v5.0（2dd2834）. The query side
+Structured data preparation, moved from scheduling_test v5.0（2dd2834）. The query side
 (planner, search pipeline, `src/v5`) stayed there and is ported to CourseLangChain on
 its own; the two sides meet only in the `v4` schema. The schema name and the contract
 version did not change with the move.
 
 | Step | Module | Reads | Writes |
 |---|---|---|---|
-| aspects | `prep.v4.extract_aspects` | past reviews in the crawler DB, `models.yaml` aspects | `ASPECTS_DIR/<model>.jsonl` (default `out/v4_aspects/<semester>`), resumes per course family |
-| structure | `prep.v4.build_structured` | crawler DB, `data/v4/structured_cache/`, `data/v4/unit.json` | `course_struct.db` |
-| runtime | `prep.v4.build_runtime` | `course_struct.db`, aspects, `data/v4/nccu_units.tsv` | `dept`, `unit`, `aspect`, `embedding`, `search_doc`, `search_session` |
-| verify | `prep.v4.verify_structured` | both DBs | `report.json` (coverage, consistency checks) |
-| gate | `prep.v4.gate` | the above | runs them in order, `prepare_report.md`, exit 0 / 1 / 2 |
+| aspects | `prep.struct.extract_aspects` | past reviews in the crawler DB, `models.yaml` aspects | `ASPECTS_DIR/<model>.jsonl` (default `out/aspects/<semester>`), resumes per course family |
+| structure | `prep.struct.build_structured` | crawler DB, `data/struct/structured_cache/`, `data/struct/unit.json` | `course_struct.db` |
+| runtime | `prep.struct.build_runtime` | `course_struct.db`, aspects, `data/struct/nccu_units.tsv` | `dept`, `unit`, `aspect`, `embedding`, `search_doc`, `search_session` |
+| verify | `prep.struct.verify_structured` | both DBs | `report.json` (coverage, consistency checks) |
+| gate | `prep.struct.gate` | the above | runs them in order, `prepare_report.md`, exit 0 / 1 / 2 |
 
-Each step is its own process with `V4_SEMESTER` and `V4_SOURCE_DB` set, because
+Each step is its own process with `STRUCT_SEMESTER` and `STRUCT_SOURCE_DB` set, because
 several modules read those at import time.
 
 Review aspects are tied to the crawler DB they came from (which reviews link to which
 course); do not mix files built from different source databases. Without an aspects
 file the build keeps the syllabus-derived aspects only and logs a warning.
 
-`data/v4/structured_cache/` is in git so that a semester can be rebuilt without LLM
+`data/struct/structured_cache/` is in git so that a semester can be rebuilt without LLM
 calls. It came from scheduling_test v5.0, whose key had no model; every row there
 recorded its model (all `gemma4:31b-cloud`), so the rows were re-keyed by recomputing
 the inputs from the 114-2 and 115-1 syllabi: 1,880 of 1,920 rows. The other 40 come
@@ -416,8 +416,8 @@ Differences from scheduling_test v5.0, by decision:
 | `prep.migrate` | Applies `init-scripts/02~04` and creates `schema_meta`. `03-schema.sql` builds the BM25 index `USING bm25 (pk, (content_text::pdb.jieba))` — `pk` is a surrogate key, because ParadeDB's `key_field` must be unique and `course.id` is not (101,883 rows carry 81,226 distinct ids). `content_text` is assembled from whichever text columns exist, so a semester with extra syllabus sections indexes them without a code change. |
 | `prep.populate_time` | `time_raw` → `sessions` jsonb, `weekdays`, and the `has_*` flags. The parser in `course_time.py` is a hardened copy of the consumer's; the two deliberately share no code. |
 | `prep.embed` | Splits each field with `chunk.py` and embeds every segment into `course_chunk`, using the model named in `contract.yaml`. Deliberately builds no vector index — see step 6. |
-| `prep.load_v4` | `course_struct.db` → the `v4` schema, refused when its semester, embedding model or dimension disagree with `contract.yaml`. |
-| `prep.v4.*` | Builds `course_struct.db`; see [prep.v4](#prepv4). |
+| `prep.load_struct` | `course_struct.db` → the `v4` schema, refused when its semester, embedding model or dimension disagree with `contract.yaml`. |
+| `prep.struct.*` | Builds `course_struct.db`; see [prep.struct](#prepstruct). |
 | `prep.device` | Picks the embedding device (`EMBED_DEVICE` auto / cuda / cpu); `choose_device` is a pure function. |
 | `prep.check` | Blocks shipping on a contract mismatch, a missing vector or a failed v4 smoke query. Building the artifact is one shell pipe, so it stays in the README. |
 | `prep.build_sqlite` | **Deprecated.** Indexes for the old SQLite/FAISS path. Needs `uv sync --extra sqlite`. |

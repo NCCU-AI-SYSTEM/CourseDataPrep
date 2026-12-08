@@ -6,7 +6,7 @@ Otherwise cpu. EMBED_DEVICE=cuda or cpu forces the choice. Apple's mps is not us
 release machines are CUDA or CPU, and vectors from a third backend would differ again.
 
 The decision is choose_device(), a pure function of the setting and what was probed, so it is
-tested without a GPU. Precision follows the device in the v4 encoder (float16 on cuda,
+tested without a GPU. Precision follows the device in the document encoder (float16 on cuda,
 float32 on cpu); the two differ in the last digits, which can swap near-ties in a ranking,
 so the release manifest records both.
 
@@ -25,7 +25,7 @@ MIN_FREE_VRAM_GB = 4.0
 @dataclass(frozen=True)
 class DeviceChoice:
     device: str     # cuda / cpu
-    dtype: str      # float16 / float32, what the v4 encoder loads the model in
+    dtype: str      # float16 / float32, what the document encoder loads the model in
     reason: str
 
     def as_dict(self) -> dict[str, str]:

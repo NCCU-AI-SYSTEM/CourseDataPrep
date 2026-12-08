@@ -112,7 +112,7 @@ def test_file_entry_hashes() -> None:
 
 def test_steps_from() -> None:
     assert steps_from(None) == STEPS
-    assert steps_from("load_v4")[0] == "load_v4" and steps_from("load_v4")[-1] == STEPS[-1]
+    assert steps_from("load_struct")[0] == "load_struct" and steps_from("load_struct")[-1] == STEPS[-1]
     try:
         steps_from("nope")
     except SystemExit:
@@ -141,7 +141,7 @@ def test_resume_problems() -> None:
     # another build reset the shared database since
     assert any("115-1_b.partial" in p for p in resume_problems(done, "dump", "115-1_a.partial", "115-1_b.partial"))
     # resuming at or before reset does not care who reset the database last
-    assert resume_problems({"step_seconds": {"v4": 1.0}}, "reset", "115-1_a.partial", None) == []
+    assert resume_problems({"step_seconds": {"struct": 1.0}}, "reset", "115-1_a.partial", None) == []
 
 
 def test_source_type_problems() -> None:
@@ -163,8 +163,8 @@ def test_dump_line() -> None:
     assert dump_line(b"INSERT INTO t VALUES ('CREATE SCHEMA public;');\n").startswith(b"INSERT")
 
 
-def test_v4_embedding_meta() -> None:
-    from prep.release import v4_embedding_meta
+def test_struct_embedding_meta() -> None:
+    from prep.release import struct_embedding_meta
 
     with tempfile.TemporaryDirectory() as d:
         db = Path(d) / "course_struct.db"
@@ -177,7 +177,7 @@ def test_v4_embedding_meta() -> None:
             ("llm_mode", "off"), ("llm_model", "gemma4:31b-cloud"), ("semester", "115-1")])
         con.commit()
         con.close()
-        got = v4_embedding_meta(db)
+        got = struct_embedding_meta(db)
     assert got["device"] == "cpu" and got["dtype"] == "float32" and got["hf_id"].startswith("intfloat/")
     assert got["llm_model"] == "gemma4:31b-cloud" and "semester" not in got
 
