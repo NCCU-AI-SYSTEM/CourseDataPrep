@@ -14,8 +14,6 @@ out/
 *.dump
 *.sql.gz
 
-# 【已棄用】舊 SQLite/FAISS 路徑的成品
-faiss_index/
 courses.jsonl
 data.db
 

@@ -159,7 +159,7 @@ def test_source_type_problems() -> None:
 
 def test_dump_line() -> None:
     assert dump_line(b"CREATE SCHEMA public;\n") == b"CREATE SCHEMA IF NOT EXISTS public;\n"
-    assert dump_line(b"CREATE SCHEMA v4;\n") == b"CREATE SCHEMA v4;\n"
+    assert dump_line(b"CREATE SCHEMA course_struct;\n") == b"CREATE SCHEMA course_struct;\n"
     assert dump_line(b"INSERT INTO t VALUES ('CREATE SCHEMA public;');\n").startswith(b"INSERT")
 
 

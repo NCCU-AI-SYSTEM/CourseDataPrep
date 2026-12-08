@@ -11,14 +11,12 @@ The semester is contract.yaml's; edit it there (and commit) to build another one
 
   struct         prep.struct.gate: review aspects, structured extraction, runtime tables, coverage
                  gate, into the build folder (course_struct.db, report.json, prepare_report.md)
-  reset          drop public and v4 in this repo's database (pgloader creates tables)
+  reset          drop public and course_struct in this repo's database (pgloader creates tables)
   pgloader       crawler SQLite -> public; any ERROR or failed row stops the build
   narrow         bigint -> integer (README step 2), then: the semester has course rows
   migrate        DDL + schema_meta (prep.migrate)
-  populate_time  time columns (prep.populate_time)
-  embed          course chunks -> vectors, the GPU step (prep.embed)
-  load_struct    course_struct.db -> v4 schema (prep.load_struct)
-  check          prep.check, including the v4 schema and its SQL smoke queries
+  load_struct    course_struct.db -> course_struct schema (prep.load_struct)
+  check          prep.check, including that schema and its SQL smoke queries
   dump           pg_dump | gzip -> data.sql.gz
   manifest       contract.yaml copy, counts, hashes, commits; renames .partial away
 
@@ -47,14 +45,13 @@ import psycopg2
 
 from . import releases as R
 from .contract import (CONTRACT_PATH, COURSE_SEMESTER, COURSE_YEAR, DEFAULT_DATABASE_URL, REPO_ROOT, SCHEMA_META,
-                       SEMESTER_LABEL, database_url)
+                       SEMESTER_LABEL, STRUCT_SCHEMA, database_url)
 from .device import device_choice
 from .struct import SOURCE as STRUCT_CODE_SOURCE
 from .struct import models as struct_models
 from .struct.structured.llm import MODES as LLM_MODES
 
-STEPS = ("struct", "reset", "pgloader", "narrow", "migrate", "populate_time", "embed", "load_struct", "check", "dump",
-         "manifest")
+STEPS = ("struct", "reset", "pgloader", "narrow", "migrate", "load_struct", "check", "dump", "manifest")
 
 NARROW_SQL = """
 DO $$
@@ -74,7 +71,7 @@ $$;
 # Only the schemas this repo writes. The ParadeDB image creates paradedb, tiger and topology
 # (pg_search, PostGIS) in every new database itself, so a full dump restored into a fresh
 # container stops at `schema "paradedb" already exists`. vector and pg_search come with it too.
-DUMP_SCHEMAS = ("-n", "public", "-n", "v4")
+DUMP_SCHEMAS = ("-n", "public", "-n", STRUCT_SCHEMA)
 _SUMMARY_ROW = re.compile(r"^\s*([\w\"]+\.[\w\"]+)\s+(\d+)\s+\d+")
 
 
@@ -200,7 +197,8 @@ def _sql(statement: str, params: tuple = ()) -> list[tuple]:
 
 
 def step_reset(b: Build) -> None:
-    _sql("DROP SCHEMA IF EXISTS v4 CASCADE; DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;")
+    _sql(f"DROP SCHEMA IF EXISTS {STRUCT_SCHEMA} CASCADE; DROP SCHEMA IF EXISTS public CASCADE; "
+         "CREATE SCHEMA public;")
     db_owner_path(b.dir.parent).write_text(b.dir.name)
 
 
@@ -257,13 +255,10 @@ def _commit(repo: Path) -> str:
 
 
 def _counts() -> dict[str, int]:
-    rows = _sql("""
-        SELECT 'public.course ' || %s, count(*) FROM public.course WHERE y = %s AND s = %s
-        UNION ALL SELECT 'public.course_chunk', count(*) FROM public.course_chunk
-        UNION ALL SELECT 'v4.doc', count(*) FROM v4.doc
-        UNION ALL SELECT 'v4.doc_session', count(*) FROM v4.doc_session
-        UNION ALL SELECT 'v4.eval_item', count(*) FROM v4.eval_item
-    """, (SEMESTER_LABEL, COURSE_YEAR, COURSE_SEMESTER))
+    tables = (f"{STRUCT_SCHEMA}.{t}" for t in ("doc", "doc_session", "eval_item"))
+    query = "SELECT 'public.course ' || %s, count(*) FROM public.course WHERE y = %s AND s = %s" + "".join(
+        f" UNION ALL SELECT '{t}', count(*) FROM {t}" for t in tables)
+    rows = _sql(query, (SEMESTER_LABEL, COURSE_YEAR, COURSE_SEMESTER))
     return {k: int(v) for k, v in rows}
 
 
@@ -300,19 +295,18 @@ def step_manifest(b: Build, state: dict) -> None:
         "struct_code_source": STRUCT_CODE_SOURCE,
         "models": state.get("models", {}),
         "llm": state.get("llm"),
-        # device_choice: the EMBED_DEVICE decision of this run, passed to the steps as a forced value;
-        # struct / course_chunk: what each step used (prep.embed always loads float32)
+        # device_choice: the EMBED_DEVICE decision of this run, passed to the struct step as a forced value;
+        # struct: what that step used
         "embedding": {"device_choice": state.get("device", {}),
-                      "struct": struct_embedding_meta(b.dir / "course_struct.db"),
-                      "course_chunk": {"device": state.get("device", {}).get("device"), "dtype": "float32"}},
+                      "struct": struct_embedding_meta(b.dir / "course_struct.db")},
         "step_seconds": state.get("step_seconds", {}),
     })
 
 
 STEP_FN = {
     "struct": step_struct, "reset": step_reset, "pgloader": step_pgloader, "narrow": step_narrow,
-    "migrate": lambda b: _prep(b, "migrate"), "populate_time": lambda b: _prep(b, "populate_time"),
-    "embed": lambda b: _prep(b, "embed"), "load_struct": lambda b: _prep(b, "load_struct", "--db", str(b.dir / "course_struct.db")),
+    "migrate": lambda b: _prep(b, "migrate"),
+    "load_struct": lambda b: _prep(b, "load_struct", "--db", str(b.dir / "course_struct.db")),
     "check": lambda b: _prep(b, "check"), "dump": step_dump,
 }
 
@@ -363,9 +357,9 @@ def build(a: argparse.Namespace) -> None:
     state["source"] = str(b.source)
     if "struct" in steps:      # what built course_struct.db; a resume past struct keeps the earlier run's values
         state |= {"llm": b.llm, "models": struct_models.load().as_dict()}
-    if {"struct", "embed"} & set(steps):
+    if "struct" in steps:
         choice = device_choice()
-        os.environ["EMBED_DEVICE"] = choice.device   # every step of this run uses the same device
+        os.environ["EMBED_DEVICE"] = choice.device   # the struct step's subprocesses use the same device
         state["device"] = choice.as_dict()
         _log(f"embedding device {choice.device} ({choice.reason})")
     _log(f"{d.name}: steps {', '.join(steps)}")

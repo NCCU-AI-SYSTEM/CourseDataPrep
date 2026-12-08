@@ -1,19 +1,20 @@
-"""course_struct.db (the course search's data, built by prep.struct.gate) -> the `v4` schema.
+"""course_struct.db (the course search's data, built by prep.struct.gate) -> the `course_struct` schema.
 
     uv run python -m prep.load_struct --db releases/<build>/course_struct.db
 
 Every table of the file is copied as is, except the three that only exist to be folded into
 the search tables:
 
-  v4.doc          one row per searchable course: condition fields, document text, its char
-                  n-grams (bm25 index, pdb.whitespace) and the e5 vector (pgvector)
-  v4.doc_session  class sessions in whole hours, for the time conditions
+  course_struct.doc          one row per searchable course: condition fields, document text,
+                             its char n-grams (bm25 index, pdb.whitespace) and the e5 vector
+                             (pgvector)
+  course_struct.doc_session  class sessions in whole hours, for the time conditions
 
 Nothing here derives search fields: build_runtime already did (search_doc, search_session), so
 the database matches what scheduling_test measured. The file is refused if its semester,
 embedding model or dimension disagree with contract.yaml.
 
-The whole load is one transaction that drops and recreates `v4`, so a failure leaves the
+The whole load is one transaction that drops and recreates `course_struct`, so a failure leaves the
 previous load intact and rerunning is safe. public is not touched.
 """
 from __future__ import annotations
@@ -28,20 +29,20 @@ from pathlib import Path
 import psycopg2
 from psycopg2.extras import execute_values
 
-from .contract import SEMESTER_LABEL, V4_EMBED_DIM, V4_EMBED_MODEL, database_url
+from .contract import EMBED_DIM, EMBED_MODEL, SEMESTER_LABEL, STRUCT_SCHEMA, database_url
 
-SCHEMA = "v4"
-# folded into v4.doc / v4.doc_session instead of copied
+SCHEMA = STRUCT_SCHEMA
+# folded into the doc / doc_session tables instead of copied
 FOLDED = {"embedding", "search_doc", "search_session"}
 
-SEARCH_DDL = """
-CREATE TABLE v4.doc (
+SEARCH_DDL = f"""
+CREATE TABLE {SCHEMA}.doc (
   course_id text PRIMARY KEY, pos integer NOT NULL, name text, lang text, cats text[],
   lmt_kind text, point real, unit text, doc text, toks text, emb vector(%(dim)d) NOT NULL);
-CREATE TABLE v4.doc_session (
-  course_id text NOT NULL REFERENCES v4.doc, weekday integer, start_h integer, end_h integer);
-CREATE INDEX doc_session_course ON v4.doc_session (course_id);
-CREATE INDEX doc_bm25 ON v4.doc USING bm25 (course_id, (toks::pdb.whitespace)) WITH (key_field = 'course_id');
+CREATE TABLE {SCHEMA}.doc_session (
+  course_id text NOT NULL REFERENCES {SCHEMA}.doc, weekday integer, start_h integer, end_h integer);
+CREATE INDEX doc_session_course ON {SCHEMA}.doc_session (course_id);
+CREATE INDEX doc_bm25 ON {SCHEMA}.doc USING bm25 (course_id, (toks::pdb.whitespace)) WITH (key_field = 'course_id');
 """
 
 
@@ -65,7 +66,7 @@ def vector_literal(blob: bytes, dim: int) -> str:
 def _embedding_name(con: sqlite3.Connection) -> str | None:
     """The encoder name in course_struct.db whose Hugging Face id is the contract's model."""
     rows = con.execute("SELECT key FROM meta WHERE key LIKE 'embedding_hf_id:%' AND value = ?",
-                       (V4_EMBED_MODEL,)).fetchall()
+                       (EMBED_MODEL,)).fetchall()
     return rows[0][0].split(":", 1)[1] if rows else None
 
 
@@ -82,12 +83,12 @@ def preflight(con: sqlite3.Connection) -> tuple[str | None, list[str]]:
         problems.append(f"semester: file has {meta.get('semester')!r}, contract.yaml has {SEMESTER_LABEL!r}")
     name = _embedding_name(con)
     if name is None:
-        problems.append(f"embedding model: no vectors from {V4_EMBED_MODEL} "
+        problems.append(f"embedding model: no vectors from {EMBED_MODEL} "
                         f"(file has {sorted(v for k, v in meta.items() if k.startswith('embedding_hf_id:'))})")
         return None, problems
     dims = {r[0] for r in con.execute("SELECT DISTINCT dim FROM embedding WHERE model = ?", (name,))}
-    if dims != {V4_EMBED_DIM}:
-        problems.append(f"embedding dim: file has {sorted(dims)}, contract.yaml has {V4_EMBED_DIM}")
+    if dims != {EMBED_DIM}:
+        problems.append(f"embedding dim: file has {sorted(dims)}, contract.yaml has {EMBED_DIM}")
     (orphans,) = con.execute(
         "SELECT count(*) FROM search_doc d WHERE NOT EXISTS "
         "(SELECT 1 FROM embedding e WHERE e.course_id = d.course_id AND e.model = ?)", (name,)).fetchone()
@@ -127,7 +128,7 @@ def _load_search(scon: sqlite3.Connection, cur, encoder: str) -> tuple[int, int]
         "SELECT d.course_id, d.pos, d.name, d.lang, d.cats, d.lmt_kind, d.point, d.unit, d.text, d.toks, e.vec "
         "FROM search_doc d JOIN embedding e ON e.course_id = d.course_id AND e.model = ? ORDER BY d.pos",
         (encoder,)).fetchall()
-    docs = [(*r[:4], json.loads(r[4] or "[]"), *r[5:10], vector_literal(r[10], V4_EMBED_DIM)) for r in rows]
+    docs = [(*r[:4], json.loads(r[4] or "[]"), *r[5:10], vector_literal(r[10], EMBED_DIM)) for r in rows]
     execute_values(cur, f"INSERT INTO {SCHEMA}.doc VALUES %s", docs, page_size=200,
                    template="(%s, %s, %s, %s, %s::text[], %s, %s, %s, %s, %s, %s::vector)")
     ses = scon.execute("SELECT course_id, weekday, start_h, end_h FROM search_session").fetchall()
@@ -137,7 +138,7 @@ def _load_search(scon: sqlite3.Connection, cur, encoder: str) -> tuple[int, int]
 
 
 def load(conn, path: Path) -> dict[str, int]:
-    """Replace the v4 schema with the contents of `path`; returns row counts per table."""
+    """Replace the schema with the contents of `path`; returns row counts per table."""
     scon = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
         encoder, problems = preflight(scon)
@@ -153,7 +154,7 @@ def load(conn, path: Path) -> dict[str, int]:
             for t in tables:
                 if t not in FOLDED:
                     counts[f"{SCHEMA}.{t}"] = _copy_table(scon, cur, t)
-            cur.execute(SEARCH_DDL % {"dim": V4_EMBED_DIM})
+            cur.execute(SEARCH_DDL % {"dim": EMBED_DIM})
             counts[f"{SCHEMA}.doc"], counts[f"{SCHEMA}.doc_session"] = _load_search(scon, cur, encoder)
             conn.commit()
         except Exception:

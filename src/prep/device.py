@@ -68,8 +68,3 @@ def device_choice(setting: str | None = None) -> DeviceChoice:
     if (s or "auto").strip().lower() in ("cuda", "cpu"):
         return choose_device(s, False, None)    # forced: no probe needed
     return choose_device(s, *_probe())
-
-
-def pick_device() -> str:
-    """The device name alone, for the steps that keep their own precision (prep.embed)."""
-    return device_choice().device

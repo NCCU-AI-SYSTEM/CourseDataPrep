@@ -5,7 +5,7 @@
              nccu_units.tsv (school unit list); identity resolution reads it at runtime
   aspect     preference scores per course: syllabus-derived plus the review aspects that
              passed the manual audit (workload, difficulty, group_work, teaching, usefulness)
-  embedding  document vectors of contract.yaml's v4_embed_model, for the exact doc_text() the
+  embedding  document vectors of contract.yaml's embed_model, for the exact doc_text() the
              search indexes
   search_doc, search_session
              what the search ranks and filters on, already derived (document text, char
@@ -17,7 +17,7 @@ Run after prep.struct.build_structured (which rebuilds the file from scratch):
   python -m prep.struct.build_runtime --db <dir>/course_struct.db --src <crawler>.db --aspects <aspects>.jsonl
 
 From scheduling_test v5.0（2dd2834） scripts/v4/build_runtime.py; the encoder is no longer an
-option but contract.yaml's v4_embed_model; the device is prep.device's choice (EMBED_DEVICE
+option but contract.yaml's embed_model; the device is prep.device's choice (EMBED_DEVICE
 auto / cuda / cpu), recorded in meta with its precision and reason.
 """
 
