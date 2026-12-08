@@ -26,7 +26,7 @@ uv sync
 uv run python -m prep.release build --source <crawler>.db            # build and check
 uv run python -m prep.release build --source <crawler>.db --promote  # ... and make it current
 uv run python -m prep.release build --source <crawler>.db --llm off --skip-aspects   # no LLM calls
-uv run python -m prep.release build --from embed                     # resume the last .partial
+uv run python -m prep.release build --from load_struct               # resume the last .partial
 uv run python -m prep.release list | promote <name> | rollback
 ```
 
@@ -36,7 +36,7 @@ writes one folder per build:
 ```
 releases/
   115-1_20261102-0300/
-    data.sql.gz        the artifact (schemas public and v4)
+    data.sql.gz        the artifact (schemas public and course_struct)
     contract.yaml      copy of this repo's, ships with it
     manifest.json      sha256 of each file and of the source, row counts, commits, step times,
                        struct_code_source, models.yaml, embedding device and precision
@@ -57,8 +57,7 @@ semester's syllabi are not in it, so grading and weekly coverage fall under the 
 (115-1: 89.9% and 87.6% with `off`, 98.3% and 98.2% after the LLM pass) and the build stops.
 `off` is for rebuilding a semester whose answers are cached. `--llm` covers the structured
 extraction only; the review aspects call `models.yaml`'s `aspects` model unless
-`--skip-aspects` is given, and the report says when a build has no review aspects. Trial on 114-2 (RTX 5080):
-3.5 minutes, of which embed 115 s and dump 48 s.
+`--skip-aspects` is given, and the report says when a build has no review aspects.
 
 The sections below are the same steps by hand.
 
@@ -112,9 +111,7 @@ END;
 \$\$;"
 ```
 
-Run this immediately after pgloader, before step 4. `course.pk` and
-`course_chunk.chunk_id` are `bigserial`, so running it again once the schema is
-applied would narrow those keys to `integer` as well.
+Run this immediately after pgloader.
 
 Check:
 
@@ -153,104 +150,23 @@ uv sync
 
 ## 4. Apply the schema
 
-Adds the surrogate key and BM25 index (`pdb.jieba` tokenizer), the structured
-time columns and the `course_chunk` table, and records the contract in
-`schema_meta`:
+Renames the crawler's `time` column to `time_raw`, indexes the semester, creates the
+`vector` and `pg_search` extensions and records the contract in `schema_meta`:
 
 ```sh
 uv run python -m prep.migrate
 # [migrate] applying 02-extensions.sql ...
-# [migrate] applying 03-schema.sql ...
-# [migrate] applying 04-time-columns.sql ...
-# [migrate] applying 05-chunks.sql ...
+# [migrate] applying 03-course.sql ...
 # [migrate] done. schema_meta:
-#            schema_version = 9
-#            embed_model = BAAI/bge-base-zh-v1.5
+#            schema_version = 10
+#            embed_model = intfloat/multilingual-e5-large-instruct
 #            ...
-#            v4_embed_model = intfloat/multilingual-e5-large-instruct
 ```
 
-Idempotent, so it also upgrades an existing database.
+Idempotent. `public.course` keeps the crawler's columns; the app reads course details and
+schedules from it.
 
-`content_text` — what BM25 sees — is assembled from whichever of `name`,
-`nameen`, `teacher`, `objective`, `syllabus`, `schedule`, `evaluation`,
-`textbook` the semester actually has. The list is short on purpose: BM25
-normalises by document length, so a field that reads the same on every course
-depresses the ones that carry signal. `teaching_approach`, `ai_policy` and the
-`detail_*` sections are boilerplate by that measure and stay out — the
-consumer's `course_detail` tool still returns them once a course is identified.
-
-`teacher` is in the list because vectors cannot replace it: an embedding has
-nowhere to put a rare proper noun, so searching a teacher's name returns
-unrelated courses unless BM25 can match it literally.
-
-## 5. Parse class times
-
-Splits `time_raw` (such as `五234`) into `sessions` / `weekdays` /
-`has_morning`:
-
-```sh
-uv run python -m prep.populate_time
-# [populate] 3650/3650
-# [populate] done, 3650 rows updated.
-```
-
-Spot check:
-
-```sh
-docker compose exec postgres psql -U postgres -d academic \
-  -c "SELECT time_raw, sessions FROM course WHERE time_raw='五234' LIMIT 1;"
-#  五234 | [{"weekday": 5, "end_hour": 12, "start_hour": 9}]
-```
-
-`五234` is Friday periods 2–4, which is 09:00–12:00.
-
-## 6. Generate vectors — the GPU step
-
-Each course is split per field with a recursive character splitter and every
-segment is embedded on its own, into `course_chunk`:
-
-```sh
-uv run python -m prep.embed
-# [embed] loading BAAI/bge-base-zh-v1.5 (device=cuda) ...
-# [embed] dimension 768 matches the contract.
-# [embed] 2925/2925 courses (100%), 28634 chunks
-# [embed] all done, 28634 chunks.
-```
-
-One vector per course does not work: the model reads 512 tokens and drops the
-rest, schedule alone has a median of 464, and 82% of courses overran it — so
-whatever came last never reached the model. Chunking removes the ceiling and
-lets a question about the textbook match the textbook instead of a blend of
-everything the course says.
-
-**There is no vector index, on purpose.** pgvector caps an HNSW scan at
-`ef_search` candidates and this ParadeDB build does not expose
-`hnsw.ef_search`, so the vector side returned ~40 rows however large the LIMIT
-— about 12 distinct courses — while BM25 supplied 400. A sequential scan over
-28,634 vectors costs 43-108ms and yields 141-306 courses: exact, uncapped, and
-89MB smaller in the artifact.
-
-The device (`prep.device`) is `EMBED_DEVICE=auto` by default: `cuda` when torch
-sees CUDA and `torch.cuda.mem_get_info()` reports at least 4 GB free, otherwise
-`cpu`. A GPU another job has filled is visible but would run out of memory, so
-availability alone is not enough. `EMBED_DEVICE=cuda` or `cpu` forces the choice;
-Apple's `mps` is not used. `prep.release` resolves the device once per run, passes it
-to every step and records it in the manifest with the precision: the document encoder loads
-e5 in float16 on `cuda` and float32 on `cpu`, and `prep.embed` stays float32. The
-two precisions differ in the last digits, which can swap near-ties in a ranking.
-
-```sh
-EMBED_DEVICE=cpu uv run python -m prep.embed
-```
-
-Courses that already have chunks are skipped, so an interrupted run resumes by
-rerunning.
-
-torch is deliberately **not** pinned to the CPU wheel index (see
-`pyproject.toml`), so Linux and Windows with NVIDIA get the CUDA build.
-
-## 6b. Build and load the course search data
+## 5. Build the course search data — the GPU step
 
 `prep.struct.gate` builds `course_struct.db` for the same semester (structured fields,
 sessions, assessment, review aspects, e5 vectors) and exits 1 when its quality gate
@@ -259,7 +175,6 @@ fails:
 ```sh
 uv run python -m prep.struct.gate --semester 115-1 --src <crawler>.db --out-dir out/struct_115-1 \
     [--llm off] [--skip-aspects] [--live releases/current/course_struct.db]
-uv run python -m prep.load_struct --db out/struct_115-1/course_struct.db
 ```
 
 The gate: every field with at least 50 applicable courses reaches 90% extraction
@@ -267,21 +182,40 @@ coverage; every syllabus field has raw text for at least 80% of courses; no stab
 table (`eval_item`, `weekly`, `restriction`, `session`, `aspect`, `embedding`) drops
 below half of the current release's rows. See [prep.struct](#prepstruct) for what each step does.
 
+The device (`prep.device`) is `EMBED_DEVICE=auto` by default: `cuda` when torch
+sees CUDA and `torch.cuda.mem_get_info()` reports at least 4 GB free, otherwise
+`cpu`. A GPU another job has filled is visible but would run out of memory, so
+availability alone is not enough. `EMBED_DEVICE=cuda` or `cpu` forces the choice;
+Apple's `mps` is not used. `prep.release` resolves the device once per run and records it
+in the manifest with the precision: the document encoder loads e5 in float16 on `cuda`
+and float32 on `cpu`. The two precisions differ in the last digits, which can swap
+near-ties in a ranking.
+
+torch is deliberately **not** pinned to the CPU wheel index (see
+`pyproject.toml`), so Linux and Windows with NVIDIA get the CUDA build.
+
+## 6. Load it
+
+```sh
+uv run python -m prep.load_struct --db out/struct_115-1/course_struct.db
+```
+
 The file is refused when its semester, embedding model or dimension disagree with
-`contract.yaml`. The load replaces `v4` in one transaction and leaves `public` alone.
+`contract.yaml`. The load replaces the `course_struct` schema in one transaction and
+leaves `public` alone. `prep.release` runs step 5 first, before it touches the database.
 
 ## 7. Build the artifact
 
 Check first. Two things block shipping — `schema_meta` disagreeing with
-`contract.yaml`, and any course without an embedded chunk — and both fail silently
-downstream:
+`contract.yaml`, and a `course_struct` schema that is missing, from another semester or
+without its BM25 index or vectors — and both fail silently downstream:
 
 ```sh
 uv run python -m prep.check
-# [check] passed: 2795 courses, 27896 chunks, all embedded; v4 114-2: 2655 searchable courses.
+# [check] passed 115-1: <courses> courses, <searchable> searchable.
 ```
 
-It also runs three SQL smoke queries on `v4`, one per kind of search: a topic
+It also runs three SQL smoke queries on `course_struct`, one per kind of search: a topic
 (`統計` on the char n-gram bm25 index), a time condition (Wednesday 13–18) and a named
 course through a trusted alias (`個經`). Each must return courses. The full search
 smoke needs the query side and runs in CourseLangChain after it loads the release.
@@ -293,13 +227,13 @@ usually has no postgres client; `gzip` runs here. `pipefail` makes a failed
 ```sh
 set -o pipefail
 docker compose exec -T postgres pg_dump -U postgres -d academic \
-  -Fp --no-owner --no-privileges -n public -n v4 \
+  -Fp --no-owner --no-privileges -n public -n course_struct \
   | sed 's/^CREATE SCHEMA public;$/CREATE SCHEMA IF NOT EXISTS public;/' | gzip > data.sql.gz
 ```
 
 `-T` matters: without it compose allocates a TTY and corrupts the pipe.
 
-`-n public -n v4` matters too: the ParadeDB image creates the `paradedb`, `tiger` and
+`-n public -n course_struct` matters too: the ParadeDB image creates the `paradedb`, `tiger` and
 `topology` schemas (pg_search, PostGIS) in every new database, so a full dump restored
 into a fresh container stops at `schema "paradedb" already exists`. The extensions the
 data needs, `vector` and `pg_search`, come with the image. Naming `public` with `-n` makes pg_dump create
@@ -349,8 +283,7 @@ still expects the old one. Query vectors and stored vectors then come from
 different models, and **retrieval does not fail — it quietly returns
 semantically unrelated courses**, which is the hardest kind of bug to notice.
 
-To change the contract: edit it here, rerun `migrate`, clear the old vectors,
-rerun `embed`, build a new artifact, and ship the file alongside it.
+To change the contract: edit it here, build a new release and ship the file alongside it.
 
 ## models.yaml
 
@@ -372,8 +305,7 @@ model for everything it has not answered yet.
 
 Structured data preparation, moved from scheduling_test v5.0（2dd2834）. The query side
 (planner, search pipeline, `src/v5`) stayed there and is ported to CourseLangChain on
-its own; the two sides meet only in the `v4` schema. The schema name and the contract
-version did not change with the move.
+its own; the two sides meet only in the `course_struct` schema.
 
 | Step | Module | Reads | Writes |
 |---|---|---|---|
@@ -413,35 +345,26 @@ Differences from scheduling_test v5.0, by decision:
 
 | Module | Purpose |
 |---|---|
-| `prep.migrate` | Applies `init-scripts/02~04` and creates `schema_meta`. `03-schema.sql` builds the BM25 index `USING bm25 (pk, (content_text::pdb.jieba))` — `pk` is a surrogate key, because ParadeDB's `key_field` must be unique and `course.id` is not (101,883 rows carry 81,226 distinct ids). `content_text` is assembled from whichever text columns exist, so a semester with extra syllabus sections indexes them without a code change. |
-| `prep.populate_time` | `time_raw` → `sessions` jsonb, `weekdays`, and the `has_*` flags. The parser in `course_time.py` is a hardened copy of the consumer's; the two deliberately share no code. |
-| `prep.embed` | Splits each field with `chunk.py` and embeds every segment into `course_chunk`, using the model named in `contract.yaml`. Deliberately builds no vector index — see step 6. |
-| `prep.load_struct` | `course_struct.db` → the `v4` schema, refused when its semester, embedding model or dimension disagree with `contract.yaml`. |
+| `prep.migrate` | Applies `init-scripts/02~03` and creates `schema_meta`. |
+| `prep.load_struct` | `course_struct.db` → the `course_struct` schema, refused when its semester, embedding model or dimension disagree with `contract.yaml`. |
 | `prep.struct.*` | Builds `course_struct.db`; see [prep.struct](#prepstruct). |
 | `prep.device` | Picks the embedding device (`EMBED_DEVICE` auto / cuda / cpu); `choose_device` is a pure function. |
-| `prep.check` | Blocks shipping on a contract mismatch, a missing vector or a failed v4 smoke query. Building the artifact is one shell pipe, so it stays in the README. |
-| `prep.build_sqlite` | **Deprecated.** Indexes for the old SQLite/FAISS path. Needs `uv sync --extra sqlite`. |
+| `prep.check` | Blocks shipping on a contract mismatch, an unfit `course_struct` schema or a failed smoke query. Building the artifact is one shell pipe, so it stays in the README. |
 
 ## Troubleshooting
 
 ### Embedding model fails to download (401 / GatedRepoError)
 
 `contract.yaml` names a gated model, which requires access approval on
-HuggingFace. Either set `HF_TOKEN`, or switch to an ungated model of the same
-dimension and rerun `prep.embed`.
+HuggingFace. Set `HF_TOKEN`.
 
 ### `could not resize shared memory segment`
 
 Docker gives `/dev/shm` only 64MB by default. This repo's compose sets
 `shm_size: 1gb`; add it if you start the container some other way.
 
-### `prep.check` reports courses without an embedded chunk
-
-`prep.embed` did not finish. Rerun it — it skips courses that already have chunks.
-
 ### Dimension mismatch
 
-`[embed] model dimension X does not match embed_dim=Y in contract.yaml`.
-Changing the model
-means changing `embed_dim` too, and `course_chunk.embedding` is already typed
-`vector(Y)`, so rerun `migrate` and clear `course_chunk`.
+`<model> gives X dimensions, contract.yaml says Y`. Changing the model means changing
+`embed_model` and `embed_dim` together, adding an encoder spec in `prep.struct.encoder`,
+and building a new release.
