@@ -6,6 +6,7 @@
 |---|---|---|
 | 2026/11/30 | [v4 資料預備搬進本 repo](2026-11-30-data-prep-moved-here.md) | 已採用 |
 | 2026/12/04 | [評量條件裡的考字怎麼判](2026-12-04-exam-word-rules.md) | 已採用 |
+| 2026/12/08 | [只建後端讀的資料：contract 第 10 版與 course_struct schema](2026-12-08-contract-10-course-struct.md) | 已採用 |
 
 ## 之後的做法
 

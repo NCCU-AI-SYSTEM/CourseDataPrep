@@ -3,7 +3,7 @@
     uv run python -m tests.test_load_struct
     DATABASE_URL=postgresql://...  uv run python -m tests.test_load_struct    # also the load into PostgreSQL
 
-The load test writes only to the `v4` schema of DATABASE_URL, which load_struct drops and recreates;
+The load test writes only to the `course_struct` schema of DATABASE_URL, which load_struct drops and recreates;
 point it at a scratch database.
 """
 from __future__ import annotations
@@ -13,7 +13,7 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
-from prep.contract import SEMESTER_LABEL, V4_EMBED_DIM
+from prep.contract import SEMESTER_LABEL, EMBED_DIM
 from prep.load_struct import pg_type, preflight, quote_ident, vector_literal
 from tests.fixtures import COURSES, make_struct_db, scratch_database, vector
 
@@ -74,21 +74,21 @@ def test_load_into_postgres() -> None:
         try:
             counts = load(conn, path)
             cur = conn.cursor()
-            assert counts["v4.doc"] == 2 and counts["v4.doc_session"] == 3
-            cur.execute('SELECT count(*) FROM v4.session WHERE "end" IS NOT NULL')    # reserved word kept
+            assert counts["course_struct.doc"] == 2 and counts["course_struct.doc_session"] == 3
+            cur.execute('SELECT count(*) FROM course_struct.session WHERE "end" IS NOT NULL')    # reserved word kept
             assert cur.fetchone()[0] == 3
-            cur.execute("SELECT value FROM v4.meta WHERE key = 'semester'")
+            cur.execute("SELECT value FROM course_struct.meta WHERE key = 'semester'")
             assert cur.fetchone()[0] == SEMESTER_LABEL
-            cur.execute("SELECT vector_dims(emb), cats FROM v4.doc WHERE course_id = %s", (COURSES[1][0],))
-            assert cur.fetchone() == (V4_EMBED_DIM, ["必修", "通識"])
-            cur.execute("SELECT course_id FROM v4.doc WHERE toks ||| %s ORDER BY pdb.score(course_id) DESC",
+            cur.execute("SELECT vector_dims(emb), cats FROM course_struct.doc WHERE course_id = %s", (COURSES[1][0],))
+            assert cur.fetchone() == (EMBED_DIM, ["必修", "通識"])
+            cur.execute("SELECT course_id FROM course_struct.doc WHERE toks ||| %s ORDER BY pdb.score(course_id) DESC",
                         ("語言 處理",))
             assert [r[0] for r in cur.fetchall()] == [COURSES[0][0]]
-            cur.execute("SELECT course_id FROM v4.doc ORDER BY emb <#> %s::vector LIMIT 1",
-                        (vector_literal(vector(1), V4_EMBED_DIM),))
+            cur.execute("SELECT course_id FROM course_struct.doc ORDER BY emb <#> %s::vector LIMIT 1",
+                        (vector_literal(vector(1), EMBED_DIM),))
             assert cur.fetchone()[0] == COURSES[1][0]
             # loading again replaces the schema instead of failing or doubling rows
-            assert load(conn, path)["v4.doc"] == 2
+            assert load(conn, path)["course_struct.doc"] == 2
         finally:
             conn.close()
 

@@ -1,5 +1,5 @@
 # 資料預備用到的 LLM，prep.release 與 prep.struct 各步驟都讀這個檔。
-# 向量模型寫在 contract.yaml（embed_model、v4_embed_model），不在這裡。
+# 向量模型寫在 contract.yaml（embed_model），不在這裡。
 # 換模型後，結構化補抽的快取鍵含模型名稱，新模型會重抽快取裡沒有的部分。
 endpoint: ollama                 # 目前只支援 ollama（/api/chat）
 base_url: http://localhost:11434

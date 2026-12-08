@@ -2,7 +2,7 @@
 
 From scheduling_test v5.0（2dd2834） src/v4/struct_store.py, the SQLite reader only:
 build_runtime loads the freshly built file to compute aspects, search rows and vectors from
-exactly what will ship. load_struct_pg (the same bundle from a release's v4 schema) and
+exactly what will ship. load_struct_pg (the same bundle from a release's course_struct schema) and
 expand_aliases are query-side and go to CourseLangChain.
 """
 
@@ -189,7 +189,7 @@ def load_struct(db: Path = STRUCT_DB, include_cancelled: bool = False,
             for model in embedding_models:
                 rows = con.execute("SELECT course_id, dim, vec FROM embedding WHERE model = ?", (model,)).fetchall()
                 if not rows:
-                    raise ValueError(f"no embeddings for {model} in {db}: run prep.struct.build_runtime (contract.yaml v4_embed_model)")
+                    raise ValueError(f"no embeddings for {model} in {db}: run prep.struct.build_runtime (contract.yaml embed_model)")
                 m = np.zeros((len(cat), rows[0][1]), dtype=np.float32)
                 for cid, dim, vec in rows:
                     if cid in pos:

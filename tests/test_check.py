@@ -1,8 +1,8 @@
-"""prep.check's v4 checks, against a fixture loaded by prep.load_struct.
+"""prep.check's course_struct checks, against a fixture loaded by prep.load_struct.
 
     DATABASE_URL=postgresql://...  uv run python -m tests.test_check
 
-Writes only the `v4` schema of DATABASE_URL; point it at a scratch database.
+Writes only the `course_struct` schema of DATABASE_URL; point it at a scratch database.
 """
 from __future__ import annotations
 
@@ -36,14 +36,14 @@ def test_verify_struct() -> str | None:
     try:
         cur = conn.cursor()
         assert verify_struct(cur) == []
-        cur.execute("UPDATE v4.meta SET value = '000-0' WHERE key = 'semester'")
+        cur.execute("UPDATE course_struct.meta SET value = '000-0' WHERE key = 'semester'")
         assert any("semester" in p for p in verify_struct(cur))
         conn.rollback()
-        cur.execute("DROP INDEX v4.doc_bm25")
+        cur.execute("DROP INDEX course_struct.doc_bm25")
         assert any("bm25" in p for p in verify_struct(cur))
         conn.rollback()
-        cur.execute("DROP SCHEMA v4 CASCADE")
-        assert any("no v4 schema" in p for p in verify_struct(cur))
+        cur.execute("DROP SCHEMA course_struct CASCADE")
+        assert any("no course_struct schema" in p for p in verify_struct(cur))
         conn.rollback()
     finally:
         conn.close()
@@ -64,7 +64,7 @@ def test_smoke_struct() -> str | None:
         assert not any("週三下午" in p for p in got), got
         assert any("指名：個經" in p and "query failed" in p for p in got), got
         cur.execute("SELECT 1")        # a failed smoke query does not abort the transaction
-        topic = {"主題：自然語言": ("SELECT count(*) FROM v4.doc WHERE toks ||| %s", ("自然 語言",)),
+        topic = {"主題：自然語言": ("SELECT count(*) FROM course_struct.doc WHERE toks ||| %s", ("自然 語言",)),
                  "條件：週三下午": SMOKE["條件：週三下午"]}
         assert smoke_struct(cur, topic) == []
     finally:
