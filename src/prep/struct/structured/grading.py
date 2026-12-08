@@ -87,6 +87,27 @@ def _after(text: str, end: int, hi: int) -> str:
     return _tidy(chunks[0][:40]) if chunks else ""
 
 
+_LINE_END = re.compile(r"[\n|]")
+_WORD = re.compile(r"[^\W\d_]")
+
+
+def _percents_open_lines(text: str, ms: list[re.Match]) -> bool:
+    """45% of the grade ... | 35% will be ...: every percent opens its line (a list marker aside),
+    words follow it there, and no other line sits between two of them. A label on its own line above
+    the percent does not match."""
+    previous_line_end = None
+    for m in ms:
+        start = max(text.rfind("\n", 0, m.start()), text.rfind("|", 0, m.start())) + 1
+        stop = _LINE_END.search(text, m.end())
+        line_end = stop.start() if stop else len(text)
+        if _LEAD.sub("", text[start:m.start()]).strip() or not _WORD.match(text[m.end():line_end].lstrip()):
+            return False
+        if previous_line_end is not None and text[previous_line_end:start].strip(" \t\n|"):
+            return False
+        previous_line_end = line_end
+    return len(ms) > 1
+
+
 def raw_items(text: str) -> list[tuple[str, float]]:
     """(label, pct) in text order, picking the orientation that labels more percents."""
     ms = [m for m in _PCT.finditer(text) if 0 < float(m.group(1)) <= 100]
@@ -97,7 +118,7 @@ def raw_items(text: str) -> list[tuple[str, float]]:
     before = [_before(text, m.start(), bounds[i]) for i, m in enumerate(ms)]
     after = [_after(text, m.end(), nexts[i]) for i, m in enumerate(ms)]
     labelled = lambda xs: sum(1 for x in xs if re.search(r"[A-Za-z一-鿿]", x))
-    labels = after if labelled(after) > labelled(before) else before
+    labels = after if labelled(after) > labelled(before) or _percents_open_lines(text, ms) else before
     return [(lab, float(m.group(1))) for lab, m in zip(labels, ms)]
 
 
