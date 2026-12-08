@@ -182,6 +182,31 @@ def test_struct_embedding_meta() -> None:
     assert got["llm_model"] == "gemma4:31b-cloud" and "semester" not in got
 
 
+def test_manifest_does_not_list_itself_when_the_step_runs_again() -> None:
+    # `build --from manifest` finds the earlier manifest.json in the folder; listed in its own
+    # files, its hash is stale as soon as it is rewritten and ops.deploy refuses the release
+    from prep import release
+
+    original = release._counts, release.struct_embedding_meta
+    release._counts, release.struct_embedding_meta = (lambda: {"course_struct.doc": 1}), (lambda db: {})
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            build_dir = root / "115-1_20261208-0000.partial"
+            build_dir.mkdir()
+            for name in ("data.sql.gz", "course_struct.db", "build.json"):
+                (build_dir / name).write_bytes(name.encode())
+            source = root / "crawl.db"
+            source.write_bytes(b"x")
+            build = release.Build(build_dir, source, "off", True, None)
+            release.step_manifest(build, {})
+            release.step_manifest(build, {})
+            files = json.loads((build_dir / "manifest.json").read_text(encoding="utf-8"))["files"]
+            assert sorted(files) == ["contract.yaml", "course_struct.db", "data.sql.gz", "prepare_report.md"], files
+            assert all(R.file_entry(build_dir / n) == e for n, e in files.items())
+    finally:
+        release._counts, release.struct_embedding_meta = original
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
