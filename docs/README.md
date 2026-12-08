@@ -150,11 +150,6 @@ DATABASE_URL=postgresql://postgres:postgres@localhost:5433/scratch uv run python
 - 預設會呼叫 LLM，需要 `models.yaml` 的 `base_url` 上有那兩個模型；沒有的話用 `--llm off --skip-aspects`，
   但新學期會停在品質門檻（見上方流程）。
 
-### 已知問題
-
-- 下載 embedding 模型遇到 401／`GatedRepoError`：模型需要在 Hugging Face 申請存取，設定 `HF_TOKEN`，
-  後再建（見英文 README 的 Troubleshooting）。
-
 ## 相關文件
 
 - [英文 README](../README.md)：每一步的完整指令與輸出範例

@@ -152,6 +152,24 @@ def test_grading_label_before_percent():
     assert [(i.category, i.pct) for i in g.items] == [("出席參與", 25), ("出席參與", 25), ("書面報告", 50)]
 
 
+def test_grading_percent_opening_each_line_takes_the_text_after_it():
+    # 1151000217041: as many labels are found before the percents as after them, and the
+    # tie used to pick "before", shifting every label by one
+    g = grading.parse("The final course grade will be calculated as follows:"
+                      "|45% of the grade will come from the highest score among the three exams."
+                      "|35% will be based on the second highest exam score."
+                      "|20% will be derived from the lowest exam score.")
+    assert [i.pct for i in g.items] == [45.0, 35.0, 20.0] and g.reliable
+    assert [i.label[:20] for i in g.items] == ["of the grade will co", "will be based on the", "will be derived from"]
+    numbered = grading.parse("Grading:\n1. 45% from the best exam.\n2. 55% from the other exam.")
+    assert [i.label for i in numbered.items] == ["from the best exam.", "from the other exam."]
+
+
+def test_grading_label_on_its_own_line_above_the_percent_stays():
+    g = grading.parse("Midterm exam:\n40% closed book.\nFinal exam:\n60% open book.")
+    assert [(i.label, i.pct) for i in g.items] == [("Midterm exam", 40.0), ("Final exam", 60.0)]
+
+
 def test_grading_label_after_percent():
     g = grading.parse("60%：作業與課堂實作30%：期末評量（本學期休假多，取消期中考試）10%：課程出席與參與度")
     assert [(i.label, i.pct) for i in g.items][0] == ("作業與課堂實作", 60)
